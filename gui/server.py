@@ -392,7 +392,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
 
         if not self._auth(q):
-            self._send_json({"error": "令牌无效或缺失（用启动时打印的地址打开）"}, 401)
+            self._send_json({"error": "令牌无效或缺失（控制台每次启动会换令牌：请用最新打印的地址打开，"
+                                      "或 `python tools\\daemon.py status` 看 GUI 地址）"}, 401)
             return
         if needs_write and self.read_only:
             self._send_json({"error": f"只读模式：禁止 {path}"}, 403)
@@ -436,7 +437,17 @@ class Handler(BaseHTTPRequestHandler):
 
 class GuiServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # ⚠ Windows 上 SO_REUSEADDR 允许两个进程绑同一端口（谁 accept 不一定）→
+    #    结果就是“浏览器连到旧实例 → 令牌无效”这类怪事。Windows 必须独占绑定。
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self) -> None:  # noqa: D401
+        if os.name == "nt":
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", -5), 1)
+            except OSError:
+                pass
+        super().server_bind()
 
     def __init__(self, addr, handler, *, token: str, read_only: bool,
                  verbose: bool = False) -> None:
@@ -460,17 +471,39 @@ def build_server(*, host: str = "127.0.0.1", port: int = DEFAULT_PORT,
                      read_only=read_only, verbose=verbose)
 
 
+def _port_free(host: str, port: int) -> bool:
+    """端口是否真的可用。
+
+    Windows 的 SO_REUSEADDR 会让 bind “看起来成功”，所以必须先主动连一下看有没有人在听；
+    再用独占绑定确认能拿到这个端口。
+    """
+    try:
+        with socket.socket() as s:
+            s.settimeout(0.3)
+            if s.connect_ex((host, port)) == 0:
+                return False
+    except OSError:
+        pass
+    try:
+        with socket.socket() as s:
+            if os.name == "nt":
+                try:
+                    s.setsockopt(socket.SOL_SOCKET,
+                                 getattr(socket, "SO_EXCLUSIVEADDRUSE", -5), 1)
+                except OSError:
+                    pass
+            s.bind((host, port))
+            return True
+    except OSError:
+        return False
+
+
 def _free_port(host: str, port: int) -> int:
     """端口被占时自动往后找（开机自启最怕"上次没退干净"）。"""
     for cand in range(port, port + 20):
-        with socket.socket() as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                s.bind((host, cand))
-                return cand
-            except OSError:
-                continue
-    raise RuntimeError(f"{host}:{port}~{port+20} 都被占用")
+        if _port_free(host, cand):
+            return cand
+    raise RuntimeError(f"{host}:{port}~{port + 20} 都被占用")
 
 
 def status_line() -> str:
@@ -534,6 +567,19 @@ def http_selftest() -> int:
             print(f"  [FAIL] {name}  {str(detail)[:240]}")
 
     print("\n=== gui.server HTTP 自检 ===")
+
+    # -- 端口占用探测（回归：Windows SO_REUSEADDR 曾让 _free_port 误判“空闲”）--
+    held = socket.socket()
+    held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    held.bind(("127.0.0.1", 0))
+    held.listen(1)
+    busy_port = held.getsockname()[1]
+    try:
+        chk("被占用端口必须判为不可用", _port_free("127.0.0.1", busy_port) is False)
+        picked = _free_port("127.0.0.1", busy_port)
+        chk("_free_port 会往后找别的端口", picked != busy_port and picked > busy_port, picked)
+    finally:
+        held.close()
 
     token = "selftest-" + secrets.token_hex(6)
     srv = build_server(host="127.0.0.1", port=0, token=token, read_only=False,
