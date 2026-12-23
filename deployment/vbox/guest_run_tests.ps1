@@ -112,8 +112,13 @@ $tests = @(
     @{ name = 'notify';            args = @('-m', 'notify.cli', 'selftest', '--json', '--out', 'logs\notify_selftest.json') },
     @{ name = 'lowlevel';          args = @('-m', 'lowlevel.cli', 'selftest', '--json', '--out', 'logs\lowlevel_selftest.json') },
     @{ name = 'memscan';           args = @('-m', 'memscan.cli', 'selftest', '--json', '--out', 'logs\memscan_selftest.json') },
+    @{ name = 'ids';               args = @('-m', 'ids.cli', 'selftest', '--json', '--out', 'logs\ids_selftest.json'); optional = 'ids\cli.py' },
+    @{ name = 'firewall';          args = @('-m', 'firewall.cli', 'selftest', '--json', '--out', 'logs\firewall_selftest.json'); optional = 'firewall\cli.py' },
+    @{ name = 'p2p';               args = @('-m', 'p2p.cli', 'selftest', '--json', '--out', 'logs\p2p_selftest.json'); optional = 'p2p\cli.py' },
+    @{ name = 'soceng';            args = @('-m', 'soceng.cli', 'selftest', '--json', '--out', 'logs\soceng_selftest.json'); optional = 'soceng\cli.py' },
     @{ name = 'incident';          args = @('-m', 'incident.cli', 'selftest', '--json', '--out', 'logs\incident_selftest.json'); optional = 'incident\cli.py' },
-    @{ name = 'smoke_wiring';      args = @('tools\smoke_wiring.py', '--json', '--out', 'logs\smoke_wiring.json'); optional = 'tools\smoke_wiring.py' }
+    @{ name = 'smoke_wiring';      args = @('tools\smoke_wiring.py', '--json', '--out', 'logs\smoke_wiring.json'); optional = 'tools\smoke_wiring.py' },
+    @{ name = 'smoke_host_defense'; args = @('tools\smoke_host_defense.py'); optional = 'tools\smoke_host_defense.py' }
 )
 
 $testResults = @()

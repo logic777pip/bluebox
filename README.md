@@ -38,12 +38,19 @@ flowchart TB
 ## 快速开始
 
 ```powershell
+# 一键启动（Windows）：双击或命令行
+.\start.bat              # 交互菜单（自检 / IDS+封禁 / 监控 / P2P / Agent / GUI / 防火墙 / 社工 / 模型服务）
+.\start.bat 1            # 非交互：环境自检 + 全量模块自检
+.\start.bat 2            # 非交互：IDS 实时抓包 + 自动封禁
+
+# 或手动：
 # Windows（PowerShell）。Linux/macOS 见 start.sh
 python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
 # 一键自检（全部模块 + 联动冒烟）
-python tools/selftest_summary.py
-python tools/smoke_host_defense.py          # 检测→封禁→P2P→对端封禁  10/10
+python tools\run_selftests.py         # 跑全量自检并汇总（可选）
+python tools\selftest_summary.py      # 汇总 logs/*_selftest.json
+python tools\smoke_host_defense.py    # 检测→封禁→P2P→对端封禁  10/10
 ```
 
 主机防御层常用命令：
@@ -77,7 +84,8 @@ Agent / 训练 / 部署 / 靶场 / 树莓派 IDS 等命令，全部在 [开发�
 | `raspi-ids/` | 树莓派旁路 IDS 装置（Suricata + Redis Stream） | — |
 | `training/` `adversarial/` `cyber_range/` | QLoRA 训练、对抗鲁棒性、红蓝自博弈靶场 | — |
 | `incident/` `notify/` `lowlevel/` `gui/` | 事件流程、Windows 通知、底层探测、只读 GUI | 34 / 19 / 15 |
-| `tools/` | 自检汇总、端到端冒烟、资源探针、评测拆解 | — |
+| `tools/` | 自检汇总、一键自检、端到端冒烟、资源探针、评测拆解 | — |
+| `start.bat` | Windows 一键启动（菜单 + 参数：`1`自检 `2`IDS封禁 `3`监控 `4`P2P `5`Agent `6`GUI `7`防火墙 `8`社工 `9`模型） | — |
 
 ## 文档
 

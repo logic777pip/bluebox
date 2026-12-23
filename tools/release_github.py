@@ -109,6 +109,8 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--target", default="main", help="tag 指向的分支（默认 main）")
     ap.add_argument("--draft", action="store_true")
     ap.add_argument("--prerelease", action="store_true")
+    ap.add_argument("--replace", action="store_true",
+                    help="同名资产已存在时先删除再重传（重新发布同一 tag 用）")
     ap.add_argument("--token-from-git", action="store_true",
                     help="没有环境变量时，用 `git credential fill` 从系统凭据库取已有令牌")
     ap.add_argument("--dry-run", action="store_true")
@@ -148,6 +150,15 @@ def main(argv: Optional[list] = None) -> int:
             print(f"创建 Release 失败 {st}: {res}", file=sys.stderr)
             return 1
         res = res2
+        if args.replace:
+            st3, patched = _req("PATCH", f"{API}/repos/{repo}/releases/{res['id']}", token,
+                                data=json.dumps({"name": f"blue-team-agent {tag}",
+                                                 "body": body}).encode("utf-8"))
+            if st3 == 200:
+                res = patched
+                print("  已更新 Release 说明")
+            else:
+                print(f"  更新 Release 说明失败 {st3}: {patched}", file=sys.stderr)
     elif st not in (200, 201):
         print(f"创建 Release 失败 {st}: {res}", file=sys.stderr)
         return 1
@@ -156,15 +167,21 @@ def main(argv: Optional[list] = None) -> int:
     html = res.get("html_url")
     print(f"Release #{rid} 已就绪：{html}")
 
-    existing = {a["name"] for a in res.get("assets") or []}
+    existing = {a["name"]: a["id"] for a in res.get("assets") or []}
     for a in assets:
         p = Path(a)
         if not p.exists():
             print(f"  跳过（文件不存在）：{p}", file=sys.stderr)
             continue
         if p.name in existing:
-            print(f"  已存在，跳过：{p.name}")
-            continue
+            if not args.replace:
+                print(f"  已存在，跳过：{p.name}（加 --replace 可覆盖）")
+                continue
+            st, _ = _req("DELETE", f"{API}/repos/{repo}/releases/assets/{existing[p.name]}", token)
+            if st not in (200, 204):
+                print(f"  删除旧资产失败 {st}: {p.name}", file=sys.stderr)
+                return 1
+            print(f"  已删除旧资产：{p.name}")
         ctype = "application/zip" if p.suffix == ".zip" else "text/plain"
         st, out = _req("POST",
                        f"{UPLOADS}/repos/{repo}/releases/{rid}/assets?name={p.name}",

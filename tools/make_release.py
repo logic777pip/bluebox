@@ -56,10 +56,14 @@ NOTES_HEAD = """# blue-team-agent v{ver}
 ## 安装 / 快速开始
 
 ```powershell
+.\start.bat                  # 一键启动（菜单）
+.\start.bat 1                # 环境自检 + 全量模块自检
+.\start.bat 2                # IDS 实时抓包 + 自动封禁
+
 python -m venv .venv
 .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt
-.\\\\.venv\\\\Scripts\\\\python.exe tools/selftest_summary.py     # 全模块自检
-python tools/smoke_host_defense.py                                # 联动冒烟
+.\\.venv\\Scripts\\python.exe tools/selftest_summary.py     # 全模块自检汇总
+python tools/smoke_host_defense.py                             # 联动冒烟
 ```
 
 常用命令：
