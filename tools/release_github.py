@@ -27,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -60,6 +61,29 @@ def _req(method: str, url: str, token: str, *, data: Optional[bytes] = None,
             return exc.code, body
 
 
+def token_from_git(retries: int = 3) -> str:
+    """从系统 git 凭据库（GCM / credential store）取 GitHub 令牌（内存用完即弃，不落盘不打印）。
+
+    GCM 偶发返回空（实测会抖），所以重试几次。
+    """
+    for _ in range(max(1, retries)):
+        try:
+            p = subprocess.run(
+                ["git", "credential", "fill"], cwd=str(ROOT),
+                input="protocol=https\nhost=github.com\n\n",
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        except Exception:  # noqa: BLE001
+            p = None
+        if p is not None:
+            for line in p.stdout.splitlines():
+                if line.startswith("password="):
+                    tok = line.split("=", 1)[1].strip()
+                    if tok:
+                        return tok
+        time.sleep(1.0)
+    return ""
+
+
 def detect_repo() -> str:
     out = subprocess.run(["git", "remote", "get-url", "origin"], cwd=str(ROOT),
                          capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -85,12 +109,16 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--target", default="main", help="tag 指向的分支（默认 main）")
     ap.add_argument("--draft", action="store_true")
     ap.add_argument("--prerelease", action="store_true")
+    ap.add_argument("--token-from-git", action="store_true",
+                    help="没有环境变量时，用 `git credential fill` 从系统凭据库取已有令牌")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+    if not token and args.token_from_git:
+        token = token_from_git()
     if not token:
-        print("缺少环境变量 GITHUB_TOKEN / GH_TOKEN（令牌只从环境变量读，不写文件）",
+        print("缺少令牌：请设 GITHUB_TOKEN 环境变量，或加 --token-from-git（先用 GCM 推过一次即可）",
               file=sys.stderr)
         return 2
 
