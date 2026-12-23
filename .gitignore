@@ -71,3 +71,6 @@ reports/
 *.tmp
 .firewall/
 
+# ---- 发布产物 ----
+dist/
+
