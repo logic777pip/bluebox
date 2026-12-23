@@ -37,6 +37,8 @@ SCRIPTS: List[Tuple[str, List[str]]] = [
     ("smoke_host_defense", ["tools/smoke_host_defense.py"]),
     ("daemon", ["tools/daemon.py", "selftest"]),
     ("models", ["-m", "agent.models", "selftest"]),
+    # gui/server.py --selftest 会先跑 gui.core 自检，再起临时端口的 HTTP 自检
+    ("gui", ["gui/server.py", "--selftest"]),
 ]
 
 

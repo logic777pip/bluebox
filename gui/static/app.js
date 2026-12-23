@@ -240,7 +240,12 @@ function renderMarkdown(src) {
 /* ------------------------------ 页面 ------------------------------ */
 
 const state = { configPath: '', reportPath: '', logPath: 'logs/net_sensor.log',
-                logLines: 300, kapeOut: null };
+                logLines: 300, kapeOut: null,
+                logTarget: null,        // {path, line, q} —— 要定位的日志行
+                reportQuery: '',        // 报告里要高亮的关键词
+                reportOrder: 'desc',    // 报告排序：最新在前
+                searchQuery: '',        // 概览全局搜索的上次关键词
+                searchResult: null };
 
 function pageShell(title, desc, body) {
   $('#content').innerHTML =
@@ -252,6 +257,156 @@ function errBox(e) {
   return '<div class="note bad"><strong>读取失败：</strong>' + esc(e.message) + '</div>';
 }
 
+/* --------------------------- 页面间跳转 --------------------------- */
+//
+// 威胁建模的"实际观测"、AI 动作台账、概览的全局搜索都要能**点进去**看到
+// 原始日志行或报告 —— 只给汇总数字的看板是没法核对的。
+//
+// 目标放在 state 里而不是 URL：令牌存在 sessionStorage，刷新即丢是已知取舍，
+// 而把内部路径写进 URL 会被浏览器历史/截图带出去。
+
+function jumpLog(path, line, q = '') {
+  state.logPath = path || state.logPath;
+  state.logTarget = { path: state.logPath, line: Number(line) || 0, q: q || '' };
+  show('logs');
+}
+
+function jumpReport(path, q = '') {
+  state.reportPath = path;
+  state.reportQuery = q || '';
+  show('reports');
+}
+
+/** 不知道具体行号时：先在报告里找这个词，找到就跳过去并高亮 */
+async function jumpReportSearch(q) {
+  if (!q) return;
+  try {
+    const r = await api('/api/search', { q, kinds: 'reports', limit: 1, which: 'last' });
+    const items = (((r.groups || {}).reports || {}).items) || [];
+    if (items.length) jumpReport(items[0].path, q);
+    else toast('报告里没有出现：' + q);
+  } catch (e) { toast('查找失败：' + e.message, 'err'); }
+}
+
+/** 转义 + 高亮：先切分再逐段转义，所以不会因为关键词里带 < & 而破 HTML */
+function hiliteEsc(text, q) {
+  const s = String(text ?? '');
+  if (!q) return esc(s);
+  const low = s.toLowerCase();
+  const needle = String(q).toLowerCase();
+  let out = '', from = 0, i = low.indexOf(needle);
+  while (i !== -1) {
+    out += esc(s.slice(from, i)) + '<mark>' + esc(s.slice(i, i + needle.length)) + '</mark>';
+    from = i + needle.length;
+    i = low.indexOf(needle, from);
+  }
+  return out + esc(s.slice(from));
+}
+
+/** 在已渲染好的 DOM 里高亮关键词（走 text node 切分，不拼 HTML，天然无注入） */
+function highlightText(root, q, limit = 80) {
+  if (!root || !q) return 0;
+  const needle = String(q).toLowerCase();
+  const targets = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.nodeValue && n.nodeValue.toLowerCase().includes(needle))
+      ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
+  });
+  while (walker.nextNode() && targets.length < limit) targets.push(walker.currentNode);
+  let hits = 0;
+  for (const node of targets) {
+    if (hits >= limit) break;
+    const text = node.nodeValue;
+    const low = text.toLowerCase();
+    const frag = document.createDocumentFragment();
+    let from = 0;
+    let i = low.indexOf(needle);
+    while (i !== -1 && hits < limit) {
+      if (i > from) frag.appendChild(document.createTextNode(text.slice(from, i)));
+      const mark = document.createElement('mark');
+      mark.textContent = text.slice(i, i + needle.length);
+      frag.appendChild(mark);
+      hits++;
+      from = i + needle.length;
+      i = low.indexOf(needle, from);
+    }
+    if (from < text.length) frag.appendChild(document.createTextNode(text.slice(from)));
+    if (node.parentNode) node.parentNode.replaceChild(frag, node);
+  }
+  return hits;
+}
+
+/* ------------------------- 全局搜索结果渲染 ------------------------- */
+
+function renderSearch(r) {
+  const out = $('#gs-out');
+  if (!out) return;
+  const g = r.groups || {};
+  const items = (k) => ((g[k] || {}).items) || [];
+  const q = r.query || '';
+  const parts = [];
+
+  if (items('pages').length) {
+    parts.push(`<div class="sgroup">
+      <div class="sgtitle">栏目 <span class="hint">${esc(g.pages.total)} 个</span></div>
+      <div class="row">${items('pages').map((p) =>
+        `<button class="btn sm sgo" data-page="${h(p.page)}">${esc(p.title)}</button>`).join('')}</div>
+      <div class="hint" style="margin-top:6px">${items('pages').map((p) =>
+        esc(p.title + '：' + p.desc)).join('　·　')}</div>
+    </div>`);
+  }
+
+  if (items('logs').length) {
+    parts.push(`<div class="sgroup">
+      <div class="sgtitle">日志行 <span class="hint">共 ${esc(g.logs.total)} 处命中${
+        g.logs.truncated ? '，仅显示最近 ' + items('logs').length + ' 处' : ''}</span></div>
+      <table class="stbl"><tbody>
+        ${items('logs').map((x) => `<tr class="rowlink" data-kind="log"
+              data-path="${h(x.path)}" data-line="${esc(x.line)}" data-q="${h(q)}">
+            <td class="mono" style="white-space:nowrap">${esc(x.file)}:${esc(x.line)}</td>
+            <td class="mono wrap-any">${hiliteEsc(x.text, q)}</td></tr>`).join('')}
+      </tbody></table></div>`);
+  }
+
+  if (items('reports').length) {
+    parts.push(`<div class="sgroup">
+      <div class="sgtitle">报告 <span class="hint">共 ${esc(g.reports.total)} 处命中</span></div>
+      <table class="stbl"><tbody>
+        ${items('reports').map((x) => `<tr class="rowlink" data-kind="report"
+              data-path="${h(x.path)}" data-q="${h(q)}">
+            <td style="white-space:nowrap">${esc(x.label || x.name)}<span class="hint"> · ${esc(x.kind || '')} · 第 ${esc(x.line)} 行</span></td>
+            <td class="wrap-any">${hiliteEsc(x.text, q)}</td></tr>`).join('')}
+      </tbody></table></div>`);
+  }
+
+  if (items('samples').length) {
+    parts.push(`<div class="sgroup">
+      <div class="sgtitle">样本 <span class="hint">共 ${esc(g.samples.total)} 个</span></div>
+      <table class="stbl"><tbody>
+        ${items('samples').map((x) => `<tr class="rowlink" data-kind="sample"
+              data-path="${h(x.path)}" data-q="${h(q)}" data-report="${h(x.report || '')}">
+            <td class="mono wrap-any">${esc(x.name)}</td>
+            <td>${esc(x.case_id || '—')}</td>
+            <td class="num">${fmtBytes(x.size)}</td>
+            <td class="hint">${x.report ? '点击看案件报告' : '无对应报告'}</td></tr>`).join('')}
+      </tbody></table></div>`);
+  }
+
+  out.innerHTML = parts.join('') ||
+    '<div class="note">没有匹配项。可以试试：进程名、IP、规则名、SHA256 前缀、栏目名（如「封锁」）。</div>';
+
+  $$('#gs-out tr.rowlink').forEach((tr) => tr.onclick = () => {
+    const kind = tr.dataset.kind;
+    if (kind === 'log') jumpLog(tr.dataset.path, tr.dataset.line, tr.dataset.q);
+    else if (kind === 'report') jumpReport(tr.dataset.path, tr.dataset.q);
+    else if (kind === 'sample') {
+      if (tr.dataset.report) jumpReport(tr.dataset.report, tr.dataset.q);
+      else toast('该样本没有对应报告：' + tr.dataset.path);
+    }
+  });
+  $$('#gs-out .sgo').forEach((b) => b.onclick = () => show(b.dataset.page));
+}
+
 const PAGES = {
 
   /* ------------------------------ 概览 ------------------------------ */
@@ -260,7 +415,18 @@ const PAGES = {
     // 为什么：首次状态查询里包含一次 KAPE 探测（`kape.exe --help` 不会自己退出，
     // 要等超时，约 8 秒）。整页等 11 秒会让人以为 "坏了" 然后去点刷新 —— 越点越慢。
     // 骨架先出来 + 明确写出"在探测什么"，等待就变成可理解的。
-    pageShell('概览', '当前运行状态与执行环境', `
+    pageShell('概览', '当前运行状态与执行环境 · 顶部可全局搜索并直接跳转', `
+      <div class="card">
+        <h3>全局搜索 <span class="sub">日志行 · 报告 · 样本 · 栏目 —— 搜到即点，直接跳过去</span></h3>
+        <div class="row">
+          <input type="text" id="gs-q" autocomplete="off"
+                 placeholder="例：conn_burst / 203.0.113.9 / block_ip / 封锁 / 报告"
+                 style="flex:1 1 320px;min-width:220px">
+          <button class="btn primary" id="gs-go">搜索</button>
+          <span class="hint" id="gs-msg"></span>
+        </div>
+        <div id="gs-out" style="margin-top:12px"></div>
+      </div>
       <div class="grid c4" id="ov-stats">
         ${['网络传感器', '封锁规则', '白名单', '只读库案件'].map((k1) =>
           `<div class="stat"><div class="k">${esc(k1)}</div><div class="v">…</div></div>`).join('')}
@@ -273,6 +439,33 @@ const PAGES = {
         本控制台<b>只监听 127.0.0.1</b>，且每次启动随机生成令牌。界面自身不新增任何权限，
         能做的操作与命令行完全一致（硬拒绝条件同样生效）。
       </div>`);
+
+    // 搜索框：pageShell 之后立刻绑（状态探测要几秒，不能让搜索干等它）
+    (() => {
+      const q = $('#gs-q');
+      if (!q) return;
+      q.value = state.searchQuery || '';
+      if (state.searchResult) renderSearch(state.searchResult);
+      const run = async () => {
+        const kw = q.value.trim();
+        state.searchQuery = kw;
+        if (!kw) { $('#gs-msg').textContent = '请输入关键词'; return; }
+        $('#gs-msg').textContent = '搜索中…';
+        try {
+          const r = await api('/api/search', { q: kw, limit: 10 });
+          state.searchResult = r;
+          renderSearch(r);
+          const total = Object.values(r.counts || {}).reduce((a, b) => a + b, 0);
+          $('#gs-msg').textContent = total + ' 处命中 · ' + (r.elapsed_ms || 0) + ' ms';
+        } catch (e) {
+          state.searchResult = null;
+          $('#gs-out').innerHTML = errBox(e);
+          $('#gs-msg').textContent = '';
+        }
+      };
+      $('#gs-go').onclick = run;
+      q.onkeydown = (e) => { if (e.key === 'Enter') run(); };
+    })();
 
     let s;
     try {
@@ -410,28 +603,68 @@ const PAGES = {
   /* ------------------------------ 报告 ------------------------------ */
   async reports() {
     const r = await api('/api/reports');
-    const list = r.reports || [];
+    const list = (r.reports || []).slice();
     if (!list.length) { pageShell('报告', '检测报告与案例文档', '<div class="note">暂无报告。</div>'); return; }
+    // 按修改时间排列（默认最新在前）。报告列表按名字排会让人找不到"刚出的那份"。
+    const dir = state.reportOrder === 'asc' ? 1 : -1;
+    list.sort((a, b) => String(a.modified || '').localeCompare(String(b.modified || '')) * dir);
     if (!state.reportPath || !list.some((x) => x.path === state.reportPath)) {
       state.reportPath = list[0].path;
     }
-    const picker = list.map((x) =>
-      `<button data-p="${h(x.path)}" class="${x.path === state.reportPath ? 'active' : ''}">
-         ${esc(x.name)}<span style="opacity:.6"> · ${esc(x.kind)}</span></button>`).join('');
-    pageShell('报告', '检测结果、取证案例与载荷分析（自动渲染 Markdown）',
-      `<div class="picker">${picker}</div><div id="rep-area"><div class="loading">正在读取…</div></div>`);
-    $$('.picker button').forEach((b) => b.onclick = () => {
-      state.reportPath = b.dataset.p; PAGES.reports();
+
+    const rows = list.map((x) => `
+      <tr class="rowlink${x.path === state.reportPath ? ' sel' : ''}" data-p="${h(x.path)}">
+        <td class="mono" style="white-space:nowrap">${esc(x.modified || '—')}</td>
+        <td>${esc(x.label || x.name)}${x.title ? ' <span class="hint">' + esc(x.title) + '</span>' : ''}</td>
+        <td><span class="tag">${esc(x.kind || '')}</span></td>
+        <td class="num">${fmtBytes(x.size)}</td>
+      </tr>`).join('');
+
+    pageShell('报告', '检测结果、取证案例与载荷分析（自动渲染 Markdown）· 按时间排列',
+      `<div class="card">
+         <h3>报告列表
+           <span class="sub">共 ${list.length} 份 · 按修改时间${state.reportOrder === 'asc' ? '由旧到新' : '由新到旧'}</span>
+           <button class="btn sm ghost" id="rep-order">切换排序</button>
+         </h3>
+         <table>
+           <thead><tr><th>时间</th><th>报告</th><th>类型</th><th class="num">大小</th></tr></thead>
+           <tbody>${rows}</tbody>
+         </table>
+       </div>
+       <div id="rep-area"><div class="loading">正在读取…</div></div>`);
+
+    $$('tr.rowlink').forEach((tr) => tr.onclick = () => {
+      state.reportPath = tr.dataset.p; PAGES.reports();
     });
+    $('#rep-order').onclick = () => {
+      state.reportOrder = state.reportOrder === 'asc' ? 'desc' : 'asc';
+      PAGES.reports();
+    };
+
     try {
       const d = await api('/api/report', { path: state.reportPath });
       const meta = list.find((x) => x.path === state.reportPath) || {};
+      const q = state.reportQuery || '';
+      state.reportQuery = '';
       $('#rep-area').innerHTML =
         `<div class="card">
            <h3>${esc(meta.name || '')}
              <span class="sub">${esc(meta.kind || '')} · ${fmtBytes(meta.size)} · ${esc(meta.modified || '')}</span></h3>
-           ${renderMarkdown(d.text)}
+           ${q ? '<div class="note" id="rep-hit"></div>' : ''}
+           <div id="rep-body">${renderMarkdown(d.text)}</div>
          </div>`;
+      if (q) {
+        const hits = highlightText($('#rep-body'), q);
+        const box = $('#rep-hit');
+        if (box) {
+          box.className = 'note ' + (hits ? 'ok' : 'warn');
+          box.innerHTML = hits
+            ? '已高亮 <b>' + hits + '</b> 处 <span class="mono">' + esc(q) + '</span>'
+            : '这份报告里没有出现：<span class="mono">' + esc(q) + '</span>';
+        }
+        const first = $('#rep-body mark');
+        if (first) first.scrollIntoView({ block: 'center' });
+      }
     } catch (e) { $('#rep-area').innerHTML = errBox(e); }
   },
 
@@ -439,34 +672,101 @@ const PAGES = {
   async logs() {
     const r = await api('/api/logs');
     const list = r.logs || [];
+    const target = (state.logTarget && state.logTarget.path === state.logPath)
+      ? state.logTarget : null;
     const picker = list.map((x) =>
       `<button data-p="${h(x.path)}" class="${x.path === state.logPath ? 'active' : ''}">
          ${esc(x.path.split('/').pop())}${x.exists ? '' : '（无）'}</button>`).join('');
-    pageShell('日志', '实时查看传感器、审计与沙箱流水日志（只读）',
+    pageShell('日志', '实时查看传感器、审计与沙箱流水日志（只读）· 行号与文件一致，其它页面可直接定位到行',
       `<div class="picker">${picker}</div>
        <div class="row" style="margin-bottom:10px">
-         <label class="f" style="margin:0">显示尾部行数</label>
+         <label class="f" style="margin:0">尾部行数</label>
          <select id="log-lines" style="width:auto">
            ${[100, 300, 800, 2000, 5000].map((n) =>
              `<option value="${n}" ${n === state.logLines ? 'selected' : ''}>${n}</option>`).join('')}
          </select>
          <button class="btn ghost" id="log-reload">重新加载</button>
+         <input type="text" id="log-find" placeholder="在本文件中查找，回车" autocomplete="off"
+                style="flex:1 1 180px;max-width:260px">
+         <button class="btn ghost" id="log-find-go">查找</button>
          <span class="hint" id="log-meta"></span>
        </div>
-       <pre class="log" id="log-body">正在读取…</pre>`);
+       <div class="row" id="log-hits" style="margin-bottom:10px"></div>
+       <div class="logbox" id="log-body">正在读取…</div>`);
+
     $$('.picker button').forEach((b) => b.onclick = () => {
+      state.logTarget = null;
       state.logPath = b.dataset.p; PAGES.logs();
     });
     $('#log-lines').onchange = (e) => { state.logLines = +e.target.value; PAGES.logs(); };
     $('#log-reload').onclick = () => PAGES.logs();
+
+    const q = target ? (target.q || '') : '';
+    let wantLine = target && target.line ? +target.line : 0;
+    let d;
     try {
-      const d = await api('/api/log', { path: state.logPath, lines: state.logLines });
-      $('#log-body').textContent = d.text || '（空）';
-      $('#log-meta').textContent = d.exists
-        ? `${fmtBytes(d.size)} · 最后修改 ${d.modified}` : '文件不存在';
-      const pre = $('#log-body');
-      pre.scrollTop = pre.scrollHeight;
-    } catch (e) { $('#log-body').textContent = '读取失败：' + e.message; }
+      d = wantLine
+        ? await api('/api/log', { path: state.logPath, around: wantLine, window: 300 })
+        : await api('/api/log', { path: state.logPath, lines: state.logLines });
+    } catch (e) {
+      $('#log-body').innerHTML = '<div class="note bad">读取失败：' + esc(e.message) + '</div>';
+      return;
+    }
+
+    // 自愈：行号对不上（日志被轮转过）时用搜索重新定位最近一次命中，而不是指着一行无关内容
+    if (wantLine && q) {
+      const i = wantLine - (d.first_line || 1);
+      const at = (d.lines || [])[i] || '';
+      if (at && !at.toLowerCase().includes(q.toLowerCase())) {
+        try {
+          const sr = await api('/api/search', {
+            q, kinds: 'logs', path: state.logPath, limit: 1, which: 'last' });
+          const hit = ((((sr.groups || {}).logs || {}).items) || [])[0];
+          if (hit) {
+            wantLine = hit.line;
+            d = await api('/api/log', { path: state.logPath, around: wantLine, window: 300 });
+          }
+        } catch (e) { /* 定位失败就照原样显示，不阻断查看 */ }
+      }
+    }
+
+    const first = d.first_line || 1;
+    const lines = d.lines || [];
+    $('#log-body').innerHTML = lines.length
+      ? lines.map((ln, i) => {
+          const no = first + i;
+          return `<div class="lrow${no === wantLine ? ' hl' : ''}" data-n="${no}">` +
+            `<span class="lno">${no}</span>` +
+            `<span class="ltx">${hiliteEsc(ln, q)}</span></div>`;
+        }).join('')
+      : '<div class="hint" style="padding:10px">（空）</div>';
+    $('#log-meta').textContent = d.exists
+      ? `${fmtBytes(d.size)} · 第 ${first}–${first + lines.length - 1} 行 / 共 ${d.total_lines} 行 · ${d.modified}`
+      : '文件不存在';
+    const box = $('#log-body');
+    const hl = box.querySelector('.lrow.hl');
+    if (hl) hl.scrollIntoView({ block: 'center' });
+    else box.scrollTop = box.scrollHeight;
+    state.logTarget = null;      // 目标已消费，避免下次刷新又跳回去
+
+    const doFind = async () => {
+      const kw = ($('#log-find').value || '').trim();
+      if (!kw) { toast('请输入关键词'); return; }
+      try {
+        const sr = await api('/api/search', {
+          q: kw, kinds: 'logs', path: state.logPath, limit: 12, which: 'last' });
+        const gg = (sr.groups || {}).logs || { total: 0, items: [] };
+        $('#log-hits').innerHTML = (gg.items || []).length
+          ? '<span class="hint">共 ' + esc(gg.total) + ' 处命中，点击跳转：</span>' +
+            gg.items.map((x) => `<button class="btn sm ghost lhit" data-line="${esc(x.line)}"` +
+              ` data-q="${h(kw)}">行 ${esc(x.line)}</button>`).join('')
+          : '<span class="hint">没有命中</span>';
+        $$('.lhit').forEach((b) => b.onclick = () =>
+          jumpLog(state.logPath, +b.dataset.line, b.dataset.q));
+      } catch (e) { toast('查找失败：' + e.message, 'err'); }
+    };
+    $('#log-find-go').onclick = doFind;
+    $('#log-find').onkeydown = (e) => { if (e.key === 'Enter') doFind(); };
   },
 
   /* ---------------------------- 威胁建模 ---------------------------- */
@@ -480,12 +780,27 @@ const PAGES = {
       ? arr.map((x) => '<span class="tag mono">' + esc(x) + '</span>').join('')
       : '<span class="hint">未配置</span>';
 
-    const obRows = Object.entries(ob.by_rule || {}).map(([k1, v1]) => `
-      <tr><td class="mono">${esc(k1)}</td><td class="num">${esc(v1)}</td>
-          <td><div class="bar" style="max-width:120px"><i style="width:${Math.min(100, v1 * 12)}%"></i></div></td></tr>`).join('');
+    // 每一行都带"最近出现在哪一行" —— 点进去看原始事件，而不是只有一个汇总数字
+    const obsLog = ob.log || 'logs/net_sensor_events.jsonl';
+    const ruleLines = ob.rule_lines || {};
+    const procLines = ob.proc_lines || {};
+    const lineHint = (n) => (n ? '第 ' + esc(n) + ' 行 →' : '—');
 
-    const procRows = Object.entries(ob.top_procs || {}).map(([k1, v1]) =>
-      `<tr><td class="mono wrap-any">${esc(k1)}</td><td class="num">${esc(v1)}</td></tr>`).join('');
+    const obRows = Object.entries(ob.by_rule || {}).map(([k1, v1]) => `
+      <tr class="rowlink" data-obs="rule" data-q="${h(k1)}" data-line="${esc(ruleLines[k1] || '')}"
+          title="点击跳到 logs/net_sensor_events.jsonl 里的原始事件行">
+          <td class="mono">${esc(k1)}</td><td class="num">${esc(v1)}</td>
+          <td><div class="bar" style="max-width:120px"><i style="width:${Math.min(100, v1 * 12)}%"></i></div></td>
+          <td class="hint" style="white-space:nowrap">${lineHint(ruleLines[k1])}</td>
+          <td><button class="btn sm ghost obsrep" data-q="${h(k1)}" title="在报告里查这个词">报告</button></td>
+      </tr>`).join('');
+
+    const procRows = Object.entries(ob.top_procs || {}).map(([k1, v1]) => `
+      <tr class="rowlink" data-obs="proc" data-q="${h(k1)}" data-line="${esc(procLines[k1] || '')}"
+          title="点击跳到原始事件行">
+          <td class="mono wrap-any">${esc(k1)}</td><td class="num">${esc(v1)}</td>
+          <td class="hint" style="white-space:nowrap">${lineHint(procLines[k1])}</td>
+      </tr>`).join('');
 
     const ruleRows = (det.rules || []).map((r1) => `
       <tr><td class="mono">${esc(r1.rule)}</td>
@@ -529,16 +844,17 @@ const PAGES = {
         </div>
       </div>
 
-      <div class="card">
-        <h3>实际观测到什么 <span class="sub">按规则聚合 · 共 ${esc(ob.events ?? 0)} 条事件</span></h3>
+      <div class="card" id="obs-card">
+        <h3>实际观测到什么
+          <span class="sub">按规则聚合 · 共 ${esc(ob.events ?? 0)} 条事件 · 点击任一行跳到原始日志</span></h3>
         <div class="grid c2">
           <div>
-            <table><thead><tr><th>规则</th><th class="num">命中</th><th></th></tr></thead>
-              <tbody>${obRows || '<tr><td colspan="3">暂无命中</td></tr>'}</tbody></table>
+            <table><thead><tr><th>规则</th><th class="num">命中</th><th></th><th>最近日志</th><th></th></tr></thead>
+              <tbody>${obRows || '<tr><td colspan="5">暂无命中</td></tr>'}</tbody></table>
           </div>
           <div>
-            <table><thead><tr><th>出现最多的进程</th><th class="num">次数</th></tr></thead>
-              <tbody>${procRows || '<tr><td colspan="2">暂无</td></tr>'}</tbody></table>
+            <table><thead><tr><th>出现最多的进程</th><th class="num">次数</th><th>最近日志</th></tr></thead>
+              <tbody>${procRows || '<tr><td colspan="3">暂无</td></tr>'}</tbody></table>
             ${ob.error ? '<div class="note bad" style="margin-top:10px">' + esc(ob.error) + '</div>' : ''}
           </div>
         </div>
@@ -557,6 +873,17 @@ const PAGES = {
         </table>
       </div>`;
     pageShell('威胁建模', '资产、检测能力、实际观测与已知盲区', body);
+
+    // "实际观测到什么"必须能点开看原始记录（行号来自后端，是文件绝对行号）
+    $$('#obs-card tr.rowlink').forEach((tr) => tr.onclick = () => {
+      const kw = tr.dataset.q || '';
+      if (tr.dataset.line) jumpLog(obsLog, +tr.dataset.line, kw);
+      else jumpReportSearch(kw);
+    });
+    $$('#obs-card .obsrep').forEach((b) => b.onclick = (e) => {
+      e.stopPropagation();
+      jumpReportSearch(b.dataset.q || '');
+    });
   },
 
   /* ------------------------------ 封锁 ------------------------------ */
@@ -782,12 +1109,23 @@ const PAGES = {
       const undo = it.undoable
         ? `<button class="btn sm danger undo" data-ix="${ix}" ${ro ? 'disabled' : ''}>撤销</button>`
         : `<span class="hint">不可撤销</span>`;
+      // 台账要能点回原始记录：行号 → logs/action_audit.jsonl，案件 → 对应报告
+      const loc = it.line
+        ? `<button class="btn sm ghost jlog" data-line="${esc(it.line)}" data-q="${h(it.action)}"
+             data-log="${h(it.log || 'logs/action_audit.jsonl')}"
+             title="跳到 ${h(it.log || 'logs/action_audit.jsonl')} 第 ${esc(it.line)} 行">行 ${esc(it.line)}</button>`
+        : `<span class="hint">—</span>`;
+      const rep = it.report
+        ? `<button class="btn sm ghost jrep" data-p="${h(it.report)}" data-q="${h(it.action)}"
+             title="${h(it.report)}">案件报告</button>`
+        : `<span class="hint">—</span>`;
       return `<tr>
-        <td class="hint">${esc(it.time || it.ts)}</td>
+        <td class="hint" style="white-space:nowrap">${esc(it.time || it.ts)}</td>
         <td class="mono">${esc(it.action)}</td>
         <td>${st}</td>
         <td class="mono">${esc(it.adapter || '')}</td>
         <td class="wrap-any">${esc(it.policy_reason || it.note || '')}</td>
+        <td style="white-space:nowrap">${loc} ${rep}</td>
         <td>${undo}</td>
       </tr>`;
     }).join('');
@@ -811,10 +1149,10 @@ const PAGES = {
        </div>
 
        <div class="card" style="margin-top:14px">
-         <h3>动作台账 <span class="sub">最新在前</span></h3>
+         <h3>动作台账 <span class="sub">最新在前 · 每条都能点回原始审计行与案件报告</span></h3>
          <table>
-           <thead><tr><th>时间</th><th>动作</th><th>状态</th><th>适配器</th><th>说明</th><th>操作</th></tr></thead>
-           <tbody>${rows || '<tr><td colspan="6">暂无动作记录</td></tr>'}</tbody>
+           <thead><tr><th>时间</th><th>动作</th><th>状态</th><th>适配器</th><th>说明</th><th>原始记录</th><th>操作</th></tr></thead>
+           <tbody>${rows || '<tr><td colspan="7">暂无动作记录</td></tr>'}</tbody>
          </table>
        </div>
 
@@ -830,6 +1168,11 @@ const PAGES = {
          <h3>撤销审计</h3>
          <div class="hint">所有撤销操作记录在 <span class="mono">${esc(d.undo_log || '')}</span></div>
        </div>`);
+
+    $$('.jlog').forEach((b) => b.onclick = () => {
+      jumpLog(b.dataset.log || 'logs/action_audit.jsonl', +b.dataset.line, b.dataset.q || '');
+    });
+    $$('.jrep').forEach((b) => b.onclick = () => jumpReport(b.dataset.p, b.dataset.q || ''));
 
     $$('.undo').forEach((b) => b.onclick = async () => {
       const it = d.items[+b.dataset.ix];
