@@ -1,0 +1,45 @@
+# ============================================================================
+#  firewall/config.yaml — 接口式防火墙联动配置
+# ============================================================================
+# backend 选择（模块化接入，加新后端只需 firewall/backends/ 里写一个文件）：
+#   auto      平台自动：Windows → netsh，POSIX → iptables
+#   netsh     Windows Defender 防火墙（netsh advfirewall）
+#   iptables  Linux iptables
+#   nftables  Linux nft（自建 inet bt_block 表）
+#   ufw       Ubuntu/Debian ufw
+#   http_api  远端防火墙 HTTP 接口（企业边界/云安全组）
+#   plan      只记录意图，不动防火墙（演练）
+backend: auto
+
+# ---- 自动封禁策略（用户口径：高置信自动封禁 + TTL + 可回滚）----
+auto_block: true            # true = 分值达标就自动下规则
+min_score: 60               # 与 ids 的「高置信」分对齐；低于此分不自动封
+# 同目标累积：单条不足门槛时，同一目标的**多个不同规则**在窗口内叠加到门槛也封
+# （如 beacon_like 55 + uncommon_outbound_port 25 = 80）；同一规则重复命中只计一次
+cumulate: true
+cumulate_window_seconds: 900
+default_ttl_seconds: 3600   # 每次封禁默认存活 1 小时（到期自动撤销）
+max_ttl_seconds: 86400      # TTL 上限（封禁最多一天）
+max_active_rules: 500       # 活跃规则上限（防规则表被打爆）
+
+# 保护对象：永不封禁（即使检测判了攻击）
+protected_ips:
+  - 127.0.0.1
+  - "::1"
+
+# 状态与审计（相对项目根）
+state_path: logs/firewall/blocks.json
+audit_path: logs/firewall/block_audit.jsonl
+
+# 各后端的私有配置
+backends:
+  plan: {}
+  netsh:
+    timeout: 20
+  iptables: {}
+  nftables: {}
+  ufw: {}
+  http_api:
+    base_url: ""            # 例：https://fw.corp.example/api
+    api_key_env: BT_FW_API_KEY   # 密钥只从环境变量读（不写进配置文件）
+    timeout: 10

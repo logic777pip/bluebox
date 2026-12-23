@@ -1,0 +1,70 @@
+# ============================================================================
+#  部署档案：企业 SOC（自建 SIEM / SOAR）
+# ============================================================================
+name: company
+label: 企业 SOC（自建 SIEM/SOAR，中心化运维）
+summary: >-
+  中心 SOC + 终端 EDR；允许接入内网 SOAR、受控 MCP 服务器与外部 Agent（白名单）；
+  单审批人（值班负责人）；审计保留 180 天；允许使用外部威胁情报（需显式配置 key）。
+
+constraints:
+  external_mcp: allowlist          # 允许，但服务器与工具都必须白名单
+  cloud_intel: allowlist           # 允许外部情报源（凭据走环境变量）
+  local_model_only: false
+  min_audit_retention_days: 180
+  approvals_required: 1
+  allow_sim_fallback: false        # 生产环境不允许回落到仿真
+  require_protected_assets: true   # 必须配置保护对象（域控/跳板机/备份机）
+  allow_external_agents: allowlist
+  telemetry_sharing: allowlist
+  require_mesh: false
+
+presets:
+  agent:
+    backend: llamacpp
+    intel: {enabled: true, providers: [mock], max_iocs: 4}
+    tools: {enabled: true, max_rounds: 3, prefetch: true, show_catalog: false}
+    gate: {enabled: true}
+    prompt: {hardening: true}
+    actions:
+      require_two_phase: true
+      ttl_seconds: 300
+      enable_executor: true
+      config: actions/config.yaml
+      dry_run: true
+      auto_confirm: false
+    mcp: {enabled: false, servers: []}
+    peer_agents: {enabled: false, agents: []}
+    audit: {path: logs/agent_audit.jsonl, pending_dir: logs/pending}
+  actions:
+    executor:
+      dry_run: true
+      allow_auto_confirm: false
+      enforce_prerequisites: true
+      strict_phase: false
+      max_actions_per_case: 200
+      confirm_ttl_seconds: 300
+      audit_path: logs/action_audit.jsonl
+      pending_dir: logs/pending_actions
+    policy:
+      allow_sim_fallback: false
+      protected_hosts: [dc-01, jump-01, backup-01]
+      protected_accounts: [svc-backup, admin-ops]
+      protected_domains: [corp.example.com, update.example.com]
+      protected_ips: [203.0.113.5, 203.0.113.20, 203.0.113.30]
+    adapters:
+      order: [sandbox, soar, kape, discovered, containment_placeholder, filesystem, sim]
+      discovered: {enabled: true, auto_discover: true, inventory_path: logs/security_tools_inventory.json}
+  mesh:
+    enabled: true
+    approvals_required: 1
+    heartbeat_seconds: 10
+    spool_dir: logs/mesh/spool
+    coordinator_url: http://127.0.0.1:8780
+  integrations:
+    mcp: {enabled: false, servers: []}
+    external_agents: {enabled: false, agents: []}
+    discovery: {auto_discover: true, inventory_path: logs/security_tools_inventory.json}
+  audit:
+    retention_days: 180
+    append_only: true

@@ -1,0 +1,73 @@
+# ============================================================================
+#  部署档案：学校 / 教育机构（小团队、无专职 SOC）
+# ============================================================================
+name: school
+label: 学校 / 教育机构（小团队，数据不离校）
+summary: >-
+  以单机或少量主机部署为主；只用本机开源工具与本地模型；
+  外部威胁情报与 MCP 一律关闭（学生数据不出校）；
+  允许登记白名单内的自建教学/教研 Agent；审计保留 90 天。
+
+constraints:
+  external_mcp: deny
+  cloud_intel: deny
+  local_model_only: true
+  min_audit_retention_days: 90
+  approvals_required: 1
+  allow_sim_fallback: false
+  require_protected_assets: true
+  allow_external_agents: allowlist
+  telemetry_sharing: deny
+  require_mesh: false
+
+presets:
+  agent:
+    backend: llamacpp
+    intel: {enabled: true, providers: [mock], max_iocs: 4}
+    tools: {enabled: true, max_rounds: 3, prefetch: true, show_catalog: false}
+    gate: {enabled: true}
+    prompt: {hardening: true}
+    actions:
+      require_two_phase: true
+      ttl_seconds: 300
+      enable_executor: true
+      config: actions/config.yaml
+      dry_run: true
+      auto_confirm: false
+    mcp: {enabled: false, servers: []}
+    peer_agents: {enabled: false, agents: []}
+    audit: {path: logs/agent_audit.jsonl, pending_dir: logs/pending}
+  actions:
+    executor:
+      dry_run: true
+      allow_auto_confirm: false
+      enforce_prerequisites: true
+      strict_phase: false
+      max_actions_per_case: 100
+      confirm_ttl_seconds: 300
+      audit_path: logs/action_audit.jsonl
+      pending_dir: logs/pending_actions
+    policy:
+      allow_sim_fallback: false
+      protected_hosts: [dc-01, jump-01, backup-01]
+      protected_accounts: [svc-backup, admin-ops]
+      protected_domains: [corp.example.com, update.example.com]
+      protected_ips: [203.0.113.5, 203.0.113.20, 203.0.113.30]
+    adapters:
+      order: [sandbox, soar, kape, discovered, containment_placeholder, filesystem, sim]
+      discovered: {enabled: true, auto_discover: true, inventory_path: logs/security_tools_inventory.json}
+  mesh:
+    enabled: true
+    approvals_required: 1
+    heartbeat_seconds: 30
+    spool_dir: logs/mesh/spool
+    coordinator_url: http://127.0.0.1:8780
+  integrations:
+    mcp: {enabled: false, servers: []}
+    external_agents:
+      enabled: false
+      agents: []          # 允许白名单自建 Agent；示例见 docs/PLATFORM.md
+    discovery: {auto_discover: true, inventory_path: logs/security_tools_inventory.json}
+  audit:
+    retention_days: 90
+    append_only: true

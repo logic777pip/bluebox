@@ -1,0 +1,37 @@
+# ============================================================================
+#  memscan/config.yaml — 内存扫描配置
+# ============================================================================
+enabled: true
+rules_path: memscan/rules.yaml
+
+# 用户态进程内存扫描（ctypes，只读）
+scan:
+  max_region_mb: 64          # 单个内存区域最多读多少
+  max_total_mb: 256          # 单进程最多读多少（只扫私有内存后这个上限足够）
+  detect_rwx: false          # 私有 RWX 大区域：V8/Chromium JIT 合法使用 → 默认关（降误报），需要时打开
+  include_images: false      # 是否扫 DLL 镜像/映射区：默认只扫私有提交内存（降噪 + 提速）
+  heuristics: true           # 结构启发式（memscan/heuristics.py）：私有内存里的 PE 镜像 / CLR 元数据
+                             # —— 通用（不靠样本字符串），换了没见过的家族一样能看见
+  exclude_pids: []           # 额外排除的 pid
+
+# 定时 / 随机调度（常驻时启用：python -m memscan.cli schedule）
+schedule:
+  enabled: false
+  mode: random               # interval（固定+抖动） | random（区间随机）
+  interval_seconds: 3600     # interval 模式的基准间隔
+  jitter_seconds: 600        # interval 模式抖动 ±秒
+  random_min_seconds: 900    # random 模式最短间隔
+  random_max_seconds: 7200   # random 模式最长间隔
+  external_every: 0          # 每 N 次扫描做一次全内存镜像抓取（0=不做，需 WinPmem/AVML + 管理员）
+
+# 外部取证工具（全内存镜像 / 离线分析）
+external:
+  enabled: true
+  tools_dir: []              # 额外工具搜索目录；也可用环境变量 MEMSCAN_TOOLS_DIR
+  capture_dir: logs/memscan
+  require_admin: true
+  dry_run: true              # true=只构造命令不真正抓取（抓到数百 MB~数 GB 镜像，慎开）
+  volatility_plugin: windows.pslist
+
+# 任意一次扫描的统一状态文件（最近结果摘要，供 Agent/告警引用）
+state_path: logs/memscan/last_scan.json

@@ -1,0 +1,20 @@
+{
+  "python.defaultInterpreterPath": "d:\\tran_mod\\.venv\\Scripts\\python.exe",
+  "python.terminal.activateEnvironment": true,
+  "files.eol": "\n",
+  "files.trimTrailingWhitespace": true,
+  "files.insertFinalNewline": true,
+  "files.associations": {
+    "Modelfile": "dockerfile"
+  },
+  "editor.rulers": [100],
+  "[python]": {
+    "editor.tabSize": 4
+  },
+  "[yaml]": {
+    "editor.tabSize": 2
+  },
+  "[shellscript]": {
+    "editor.tabSize": 2
+  }
+}

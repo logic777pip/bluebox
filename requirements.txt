@@ -1,0 +1,5 @@
+# blue-team-agent 运行时依赖（其余为标准库）
+# 安装：python -m pip install -r requirements.txt
+numpy>=1.24
+PyYAML>=6.0
+psutil>=5.9

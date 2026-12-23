@@ -1,0 +1,72 @@
+# ============================================================================
+#  部署档案：分布式 / 多站点（中心协调器 + 边缘节点）
+# ============================================================================
+name: distributed
+label: 分布式/多站点（协调器 + 边缘节点，断网续传）
+summary: >-
+  中心协调器统一注册节点、下发任务、汇聚事件与审批；
+  边缘节点可断网自治（事件写 spool，恢复后补发并幂等去重）；
+  每个站点可有自己的模型后端；审批 1 人（可按站点升到 2 人）。
+
+constraints:
+  external_mcp: allowlist
+  cloud_intel: allowlist
+  local_model_only: false
+  min_audit_retention_days: 180
+  approvals_required: 1
+  allow_sim_fallback: false
+  require_protected_assets: true
+  allow_external_agents: allowlist
+  telemetry_sharing: allowlist
+  require_mesh: true
+
+presets:
+  agent:
+    backend: llamacpp
+    intel: {enabled: true, providers: [mock], max_iocs: 4}
+    tools: {enabled: true, max_rounds: 3, prefetch: true, show_catalog: false}
+    gate: {enabled: true}
+    prompt: {hardening: true}
+    actions:
+      require_two_phase: true
+      ttl_seconds: 300
+      enable_executor: true
+      config: actions/config.yaml
+      dry_run: true
+      auto_confirm: false
+    mcp: {enabled: false, servers: []}
+    peer_agents: {enabled: false, agents: []}
+    audit: {path: logs/agent_audit.jsonl, pending_dir: logs/pending}
+  actions:
+    executor:
+      dry_run: true
+      allow_auto_confirm: false
+      enforce_prerequisites: true
+      strict_phase: false
+      max_actions_per_case: 200
+      confirm_ttl_seconds: 300
+      audit_path: logs/action_audit.jsonl
+      pending_dir: logs/pending_actions
+    policy:
+      allow_sim_fallback: false
+      protected_hosts: [dc-01, jump-01, backup-01]
+      protected_accounts: [svc-backup, admin-ops]
+      protected_domains: [corp.example.com, update.example.com]
+      protected_ips: [203.0.113.5, 203.0.113.20, 203.0.113.30]
+    adapters:
+      order: [sandbox, soar, kape, discovered, containment_placeholder, filesystem, sim]
+      discovered: {enabled: true, auto_discover: true, inventory_path: logs/security_tools_inventory.json}
+  mesh:
+    enabled: true
+    approvals_required: 1
+    heartbeat_seconds: 10
+    spool_dir: logs/mesh/spool
+    coordinator_url: http://127.0.0.1:8780
+    role: node
+  integrations:
+    mcp: {enabled: false, servers: []}
+    external_agents: {enabled: false, agents: []}
+    discovery: {auto_discover: true, inventory_path: logs/security_tools_inventory.json}
+  audit:
+    retention_days: 180
+    append_only: true

@@ -1,0 +1,88 @@
+# ============================================================================
+#  ids/rules.yaml — 通用检测器阈值
+#
+#  ⚠ 这里**不放任何厂商/C2 名字**。每条判据描述一类行为（周期信标、端口扫描、DGA、
+#    外传量、脚本 UA、无 SNI 的 TLS、ICMP 大载荷、横向多主机、IOC 命中…），
+#    换一个从来没见过的 C2 家族，只要它表现出其中任何一种行为就能被看到。
+#
+#  分值口径与 net_sensor 对齐：>=30 值得研判，>=60 高置信（可触发自动封禁）。
+# ============================================================================
+detectors:
+  # —— 出向非标准端口 ——
+  # 低于该字节数的连接不看（避免把正常的一问一答也当 C2）
+  uncommon_min_bytes: 128
+
+  # —— 周期信标 ——
+  beacon_min_conns: 4        # 至少 4 次连接
+  beacon_min_gap: 15.0       # 平均间隔 >= 15s
+  beacon_max_cv: 0.25        # 间隔变异系数 < 0.25（越靠近 0 越"机械"）
+
+  # —— 端口扫描 ——
+  port_scan_min_ports: 20    # 同一源触达的不同目的端口数
+
+  # —— DGA ——
+  dga_min_len: 12
+  dga_min_entropy: 3.5       # 标签香农熵阈值
+
+  # —— DNS 隧道 ——
+  dns_long_qname: 60         # qname 长度阈值（字符）
+  dns_many_subdomains: 24    # 同基域的不同查询名数量
+
+  # —— 外传 ——
+  exfil_min_bytes: 8388608   # 8 MB
+  exfil_ratio: 4.0           # 出向/入向 比率
+
+  # —— ICMP ——
+  icmp_large_payload: 400    # 单包 ICMP 载荷字节数阈值
+
+  # —— 内网横向 ——
+  lateral_min_hosts: 5
+
+  # —— HTTP 客户端 UA（脚本/扫描器类）——
+  suspicious_ua:
+    - "curl/"
+    - "wget/"
+    - "python-requests"
+    - "python-urllib"
+    - "python/"
+    - "go-http-client"
+    - "powershell"
+    - "windows-http"
+    - "nmap"
+    - "sqlmap"
+    - "masscan"
+    - "zgrab"
+    - "nikto"
+    - "libwww-perl"
+    - "java/"
+    - "httpie"
+
+  # —— 白名单域（DGA / 子域统计时跳过）——
+  #  只做「降噪」不做「豁免」：白名单域若命中 IOC 仍会报
+  allow_domains:
+    - microsoft.com
+    - windows.com
+    - windowsupdate.com
+    - msftncsi.com
+    - msftconnecttest.com
+    - office365.com
+    - live.com
+    - bing.com
+    - google.com
+    - gstatic.com
+    - apple.com
+    - cloudflare.com
+    - akamai.net
+    - akamaiedge.net
+    - amazonaws.com
+    - azure.com
+    - github.com
+    - ubuntu.com
+    - mozilla.org
+    - firefox.com
+    - digicert.com
+    - sectigo.com
+    - baidu.com
+    - qq.com
+    - aliyun.com
+    - tencent.com

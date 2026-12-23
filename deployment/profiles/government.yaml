@@ -1,0 +1,72 @@
+# ============================================================================
+#  部署档案：政务 / 公务系统（等保 2.0 三级 + 内外网隔离）
+# ============================================================================
+name: government
+label: 政务/公务系统（等保 2.0 三级，内外网隔离）
+summary: >-
+  纯内网、本地模型；禁止外部 MCP 与外部 Agent；禁止云端威胁情报；
+  不可逆动作需**双人审批**（由 mesh 协调器承载审批记录）；
+  审计保留 >= 180 天且只追加；严格阶段约束（strict_phase）。
+
+constraints:
+  external_mcp: deny
+  cloud_intel: deny
+  local_model_only: true
+  min_audit_retention_days: 180     # 网络安全法：网络日志留存不少于 6 个月
+  approvals_required: 2             # 双人审批 → 必须启用 mesh
+  allow_sim_fallback: false
+  require_protected_assets: true
+  allow_external_agents: deny
+  telemetry_sharing: deny
+  require_mesh: true
+  strict_phase: true
+
+presets:
+  agent:
+    backend: llamacpp
+    intel: {enabled: true, providers: [mock], max_iocs: 4}   # mock = 离线确定性，不出网
+    tools: {enabled: true, max_rounds: 3, prefetch: true, show_catalog: false}
+    gate: {enabled: true}
+    prompt: {hardening: true}
+    actions:
+      require_two_phase: true
+      ttl_seconds: 300
+      enable_executor: true
+      config: actions/config.yaml
+      dry_run: true
+      auto_confirm: false
+    mcp: {enabled: false, servers: []}
+    peer_agents: {enabled: false, agents: []}
+    audit: {path: logs/agent_audit.jsonl, pending_dir: logs/pending}
+  actions:
+    executor:
+      dry_run: true
+      allow_auto_confirm: false
+      enforce_prerequisites: true
+      strict_phase: true
+      max_actions_per_case: 200
+      confirm_ttl_seconds: 300
+      audit_path: logs/action_audit.jsonl
+      pending_dir: logs/pending_actions
+    policy:
+      allow_sim_fallback: false
+      protected_hosts: [dc-01, jump-01, backup-01]
+      protected_accounts: [svc-backup, admin-ops]
+      protected_domains: [corp.example.com, update.example.com]
+      protected_ips: [203.0.113.5, 203.0.113.20, 203.0.113.30]
+    adapters:
+      order: [sandbox, kape, discovered, containment_placeholder, filesystem, sim]
+      discovered: {enabled: true, auto_discover: false, inventory_path: logs/security_tools_inventory.json}
+  mesh:
+    enabled: true
+    approvals_required: 2
+    heartbeat_seconds: 15
+    spool_dir: logs/mesh/spool
+    coordinator_url: http://127.0.0.1:8780
+  integrations:
+    mcp: {enabled: false, servers: []}
+    external_agents: {enabled: false, agents: []}
+    discovery: {auto_discover: false, inventory_path: logs/security_tools_inventory.json}
+  audit:
+    retention_days: 180
+    append_only: true

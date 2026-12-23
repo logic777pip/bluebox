@@ -1,0 +1,23 @@
+# ============================================================================
+#  incident/config.yaml — 事件响应（证据 / 备份 / 恢复 / 样本保全）
+# ============================================================================
+enabled: true
+evidence_root: logs/evidence
+
+# 响应编排（IncidentResponder）
+collect_snapshot: true
+auto_backup_verdicts: [attack]       # 这些结论触发自动备份（unclear 只存证不备份）
+max_samples: 20                       # 单次事件最多保全多少个样本
+mask_ip: true                         # 证据库内 IP 脱敏（需要原始 IP 时改 false）
+snapshot_max_processes: 200
+
+# 备份策略（可插拔）
+backup:
+  enabled: true
+  strategy: vss                      # vss（Windows 卷影复制）| copy（纯复制）| command（自定义命令）
+  dry_run: true                      # 默认只出计划不真拷；确认后改 false
+  destination: logs/backups
+  # targets: []                      # 留空 → 平台默认关键目录（hosts / 计划任务 / 启动项 / 桌面 / 文档）
+  keep_shadow: false                 # 备份完是否保留卷影快照
+  max_bytes: 2147483648              # copy 策略单次上限 2GB
+  command_template: []               # 例: ["robocopy", "{src}", "{dst}", "/E", "/COPY:DAT"]

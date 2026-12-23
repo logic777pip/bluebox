@@ -1,0 +1,48 @@
+# ============================================================================
+#  memscan/rules.yaml — 内存特征规则（防御侧检测签名）
+#
+#  匹配对每个字符串同时尝试 ASCII 与 UTF-16LE 两种编码（Windows 进程里常见宽字符）。
+#  只记录「命中了哪条规则 + 地址」，不保存进程内存原文（避免把凭据/隐私抄进日志）。
+#
+#  误报控制经验（Win11 24H2 实测）：
+#   * 扫描默认只看 **私有提交内存**（winmem.include_images=false）——DLL 镜像区里
+#     到处是合法字符串（dbghelp.dll 导出 MiniDumpWriteDump、amsi.dll 导出 AmsiInitialize），
+#     写进规则会在几乎每个进程里命中（已实测踩坑，已删该规则）。
+#   * 规则字符串要选「只有工具/恶意代码才会以字符串形式持有」的，不要选通用 API 名。
+# ============================================================================
+rules:
+  - id: mimikatz-krbtgt
+    type: string
+    patterns: ["sekurlsa::", "lsadump::", "kerberos::golden", "dpapi::"]
+    severity: HIGH
+    description: Mimikatz 凭据窃取模块特征（明文出现在进程内存）
+  - id: mimikatz-driver
+    type: string
+    patterns: ["mimidrv", "mimilib"]
+    severity: HIGH
+    description: Mimikatz 内核驱动/库特征
+  - id: meterpreter
+    type: string
+    patterns: ["metsrv", "meterpreter", "stdapi_"]
+    severity: HIGH
+    description: Meterpreter 反射加载特征
+  - id: cobaltstrike
+    type: string
+    patterns: ["beacon.dll", "ReflectiveLoader", "Cobalt Strike"]
+    severity: HIGH
+    description: Cobalt Strike / 反射加载器特征
+  - id: powershell-offsec
+    type: string
+    patterns: ["Invoke-Mimikatz", "Invoke-Shellcode", "Powersploit"]
+    severity: HIGH
+    description: PowerShell 攻击脚本特征（模块加载到内存）
+  - id: amsi-bypass
+    type: string
+    patterns: ["amsiInitFailed"]
+    severity: MEDIUM
+    description: AMSI 绕过典型变量名（amsiInitFailed；通用 API 名 AmsiInitialize 已剔除避免误报）
+  - id: webshell-eval
+    type: string
+    patterns: ["eval($_POST", "assert($_POST", "base64_decode($_POST", "eval($_GET"]
+    severity: HIGH
+    description: WebShell 典型求值特征（常见于 w3wp/php-fpm/apache 进程）

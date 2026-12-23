@@ -1,0 +1,17 @@
+# ============================================================================
+#  lowlevel/config.yaml — 系统-1 层检测（BadUSB / DMA / 固件引导）
+# ============================================================================
+enabled: true
+state_path: logs/lowlevel/baseline.json
+
+# 每次都报安全姿势（Secure Boot 关闭 / 内核 DMA 保护关闭 / 测试签名启动项）
+report_posture: true
+
+# 白名单：已知合规设备 ID 或 VID_xxxx&PID_xxxx 子串（避免把标准外设报成 BadUSB）
+allowed_usb:
+  []
+  # - "VID_046D&PID_C52B"     # Logitech Unifying 接收器
+  # - "VID_8087&PID_0A2B"     # Intel 蓝牙
+allowed_pci:
+  []
+  # - "VEN_8086&DEV_A0F0"     # 已知合法 PCI 设备

@@ -1,0 +1,105 @@
+# blue-team-agent
+
+**蓝队应急响应 Agent + 主机防御层**：单卡 8GB 显存上微调的蓝队专用模型（Qwen2.5-3B + QLoRA），
+外面套一层**通用入侵检测 → 可插拔防火墙封禁 → 去中心化多主机联动 → 社工投递面防御**，
+所有动作都要过安全闸门，每一步可审计、可回滚。
+
+> 完整开发过程 / 实验记录 / 失败与修正 → [`docs/DEVELOPMENT_REPORT.md`](docs/DEVELOPMENT_REPORT.md)
+
+## 优势（都有自检与实测背书）
+
+| 优势 | 具体是什么 |
+| --- | --- |
+| **不针对特定 C2 设防** | 报文级 IDS 用 11 条**行为/统计**规则（信标周期性、端口扫描、DGA、DNS 隧道、外传体积、TLS 无 SNI、横向多主机、IOC…）+ 内存结构启发式（私有页里的 PE 映像 / .NET `BSJB`），换一个 C2 不用改检测代码 |
+| **防火墙是接口，不是硬编码** | `FirewallBackend` + `@register` 注册表：`netsh` / `iptables` / `nftables` / `ufw` / `http_api`（对接硬件/云防火墙）/ `plan`（只出计划）。换设备只改 `firewall/config.yaml` 一行 |
+| **封禁有策略、能回滚** | `BlockManager`：高置信门槛（`score ≥ 60`，**同目标多规则累积**也算）、TTL 到期自动撤销、保护名单、活跃规则上限、幂等续期、状态落盘 + 全量审计、`unblock` 立即回滚 |
+| **多主机联动是去中心化的** | `p2p/` 无中心协调器：节点间双向 HMAC 签名 + nonce 防重放，反熵 gossip 同步**情报（IOC）/ 入侵状态 / 动作执行**；收到对端 `action` 就在本机封禁（带 `source=p2p` 防回环） |
+| **社工投递面覆盖全** | `.lnk` 命令行解析、双扩展名 / RLO 伪装、Office 宏、压缩包夹带、ISO/镜像、钓鱼 URL（品牌冒用 / typosquat / punycode / userinfo / IP 主机 / IOC）、U 盘 autorun 与隐藏文件——全部**只读**分析 |
+| **动作必须有闸门** | 7 道放行检查（G1–G5 准入闸门 + 两阶段确认 + 不可逆动作暂停），`soceng`/`sandbox`/`forensics` 等模块用 AST 证明「本模块无执行能力」 |
+| **抗幻觉** | RAG 接地校验 + `claim_verifier`（编造判据检测）+ 机制级审计 H1–H4，64 条 A/B 实测 |
+| **诚实** | 不吹「查杀」：明确写了看不出来什么、误报在哪、为什么不能替代杀毒软件（见下方安全边界） |
+
+## 架构
+
+```mermaid
+flowchart TB
+    subgraph 检测层
+      IDS[ids<br/>报文/流行为检测] --- NS[net_sensor<br/>连接级传感器] --- MS[memscan<br/>内存启发式] --- SOC[soceng<br/>社工投递面]
+    end
+    检测层 --> AGENT[agent<br/>Qwen2.5-3B QLoRA + RAG + 情报 + 接地校验]
+    AGENT --> GATE[security 闸门<br/>schema / G1-G5 / 两阶段确认]
+    GATE --> ACT[actions 执行器<br/>7 道放行检查 + 适配器]
+    ACT --> FW[firewall 接口<br/>netsh/iptables/nftables/ufw/http_api]
+    ACT --> TOOLS[soar / kape / sandbox / filesystem]
+    FW -.on_block.-> P2P[p2p 无源化多主机<br/>IOC + 入侵状态 + 动作]
+    P2P -.-> 检测层
+```
+
+## 快速开始
+
+```powershell
+# Windows（PowerShell）。Linux/macOS 见 start.sh
+python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 一键自检（全部模块 + 联动冒烟）
+python tools/selftest_summary.py
+python tools/smoke_host_defense.py          # 检测→封禁→P2P→对端封禁  10/10
+```
+
+主机防御层常用命令：
+
+```powershell
+python -m ids.cli sniff --seconds 60 --out logs\ids_hits.jsonl      # 实时抓包检测
+python -m ids.cli analyze capture.pcap --json                       # 离线分析
+python -m firewall.cli backends; python -m firewall.cli status      # 后端可用性 / 当前封禁
+python -m firewall.cli block 203.0.113.77 --ttl 600 --score 80 --reason "ids ioc_match"
+python -m firewall.cli unblock 203.0.113.77                         # 立刻回滚
+python -m p2p.cli node --id host-a --port 8200 --peers peers.json --state logs\p2p_a.json
+python -m soceng.cli attach "发票.pdf.lnk" --json                    # 附件 / URL / U盘同套 CLI
+```
+
+Agent / 训练 / 部署 / 靶场 / 树莓派 IDS 等命令，全部在 [开发报告](docs/DEVELOPMENT_REPORT.md) 与 `docs/` 里。
+
+## 模块地图
+
+| 目录 | 干什么 | 自检 |
+| --- | --- | --- |
+| `ids/` | 报文级通用 IDS：抓包、解析、流表、11 条行为规则、IOC 匹配 | 23 |
+| `firewall/` | 防火墙接口层：6 个后端 + `BlockManager` 策略（门槛/累积/TTL/回滚/审计） | 32 |
+| `p2p/` | 无源化多主机联动：HMAC 签名、反熵 gossip、动作执行 | 14 |
+| `soceng/` | 社工防御：`.lnk` / 附件 / URL / U盘 | 17 |
+| `memscan/` | 进程内存扫描 + **结构级**启发式（PE / .NET） | 24 |
+| `actions/` | PDCERF 动作层：schema、执行器、适配器（含 `firewall`） | 38 |
+| `security/` | 安全基线：脱敏、动作闸门 G1–G5、编造判据、机制级审计 | 多个 |
+| `agent/` `rag/` `intel/` | 主 Agent、抗幻觉检索、威胁情报富化 | — |
+| `integration/` `mesh/` | 安全工具发现/绑定、MCP、多主机协作（中心协调器版） | 34 / 16 |
+| `forensics/` `sandbox/` | KAPE 取证联动、沙箱只读固化与交接 | — |
+| `raspi-ids/` | 树莓派旁路 IDS 装置（Suricata + Redis Stream） | — |
+| `training/` `adversarial/` `cyber_range/` | QLoRA 训练、对抗鲁棒性、红蓝自博弈靶场 | — |
+| `incident/` `notify/` `lowlevel/` `gui/` | 事件流程、Windows 通知、底层探测、只读 GUI | 34 / 19 / 15 |
+| `tools/` | 自检汇总、端到端冒烟、资源探针、评测拆解 | — |
+
+## 文档
+
+- [`docs/HOST_DEFENSE.md`](docs/HOST_DEFENSE.md) — **本轮重点**：IDS / 防火墙接口 / 无源化 P2P / 社工防御 的设计与用法、阈值表、安全边界
+- [`docs/DEVELOPMENT_REPORT.md`](docs/DEVELOPMENT_REPORT.md) — 完整开发报告（含全部实验与踩坑）
+- [`docs/ENTERPRISE.md`](docs/ENTERPRISE.md) · [`docs/PLATFORM.md`](docs/PLATFORM.md) · [`docs/VBOX_TESTING.md`](docs/VBOX_TESTING.md)
+- [`docs/C2_RESPONSE_TEST.md`](docs/C2_RESPONSE_TEST.md) — 用真实 C2（AsyncRAT / orca 内存加载）打自己，验证检测与响应
+- [`docs/ATTACK_MATRIX_REPORT.md`](docs/ATTACK_MATRIX_REPORT.md) · [`docs/ATTACK_MATRIX_ROUND2.md`](docs/ATTACK_MATRIX_ROUND2.md) — 攻防识别评测与消融
+- [`docs/FALSE_POSITIVE_REDUCTION.md`](docs/FALSE_POSITIVE_REDUCTION.md) · [`docs/SANDBOX_ANALYSIS.md`](docs/SANDBOX_ANALYSIS.md) · [`docs/FORENSICS_KAPE.md`](docs/FORENSICS_KAPE.md)
+- [`docs/RASPI_IDS.md`](docs/RASPI_IDS.md) · [`docs/GUI.md`](docs/GUI.md) · [`docs/REMOTE_ACCESS_HARDENING.md`](docs/REMOTE_ACCESS_HARDENING.md)
+
+## 验证状态
+
+- 自检：`tools/selftest_summary.py` 汇总 11 个模块 **266 项全过**（ids 23 / memscan 24 / firewall 32 / p2p 14 / soceng 17 / actions 38 / incident 34 / integration 34 / lowlevel 15 / mesh 16 / notify 19）
+- 端到端联动：`tools/smoke_host_defense.py` **10 / 10**
+- 虚拟机：VirtualBox 上 Win10 22H2 / Win11 真机测试（部署、自检、真实探测全过，见 `docs/VBOX_TESTING.md`）
+- 真 C2 实测：AsyncRAT（.NET 内存加载）与 orca 均被 `net_sensor` + `memscan` 检出并给出响应（`docs/C2_RESPONSE_TEST.md`）
+
+## 安全边界（不夸大）
+
+- 行为检测对「伪装成正常 HTTPS 的低速 C2」有限，必须与 `net_sensor` / `memscan` / IOC 情报叠加。
+- 默认 `plan` 后端只出计划不动系统；真改防火墙需要管理员/root，`health()` 不满足会直接拒绝。
+- P2P 用对称密钥 HMAC（防篡改、防重放，但密钥泄漏等于身份被冒用），节点间走明文 HTTP，跨网段请套隧道。
+- `soceng` 只做静态判据：不脱壳、不反混淆、不模拟执行；Office 宏只判「有没有 VBA」，不判「宏干了什么」。
+- 本系统**不能替代杀毒软件**：它是研判与响应加速器，不是查杀引擎。

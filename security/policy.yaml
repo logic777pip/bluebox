@@ -1,0 +1,41 @@
+# ============================================================================
+#  security/policy.yaml — 企业白名单策略（MCP / 云情报 API / 线上 API 出网）
+#
+#  由 security/enterprise_policy.py 强制：
+#    * MCP 服务器与工具：不在名单内 → 拒绝接入/不暴露
+#    * 云情报 provider：不在名单内 → 跳过（不发起请求）
+#    * 线上 API 基址：主机必须在 allowed_hosts 内且 https（防数据发到任意地址）
+#  「空名单 = 全拒绝」：安全默认。
+# ============================================================================
+version: 1
+
+mcp:
+  enforce: true
+  # 允许接入的 MCP 服务器名（与 agent/config.yaml: mcp.servers[].name 对应）
+  # 例：[files, remote]；空 = 不允许任何 MCP 服务器
+  allowed_servers: []
+  # 每个服务器允许暴露的工具（未列出 = 该服务器一个工具也不暴露）
+  allowed_tools: {}
+    # files: [search, read_summary]
+    # remote: [lookup_ioc]
+
+intel:
+  enforce: true
+  # 允许使用的云情报 API（providers 名），缺省仅 mock
+  allowed_providers: [mock, virustotal, abuseipdb, otx, threatfox, ip_api]
+  # 情报 API 的主机白名单（可选；非空时还会校验 provider 的实际 host）
+  allowed_hosts:
+    [www.virustotal.com, api.abuseipdb.com, otx.alienvault.com,
+     threatfox-api.abuse.ch, ip-api.com, mock.local]
+
+online_api:
+  enforce: true
+  # 线上总控 API 的允许主机（自定义 base_url 的主机必须在此列表内）
+  allowed_hosts: [api.deepseek.com, dashscope.aliyuncs.com, api.openai.com]
+  require_https: true
+
+adapters:
+  # 允许进入 actions 适配器链的名字（防止被配置成未知/旁路适配器）
+  enforce: true
+  allowed: [sandbox, soar, kape, discovered, containment_placeholder,
+            filesystem, sim, http]
