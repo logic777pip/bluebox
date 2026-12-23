@@ -168,6 +168,29 @@ python -m soceng.cli selftest                   # 17 项
 python tools/selftest_summary.py     # 汇总 logs/*_selftest.json
 ```
 
+### 7.1 后台常驻 + GUI 控制台（`tools/daemon.py` / `start.bat`）
+
+`start.bat` 的菜单里 `B` = 后台常驻、`S` = 状态、`X` = 停止、`A` = 登录自启；命令行等价：
+
+```powershell
+.\start.bat b                       # 后台起 ids + monitor + p2p + gui（无窗口，自动打开控制台）
+python tools\daemon.py start --components gui --open
+python tools\daemon.py status --json
+python tools\daemon.py stop --components ids,monitor
+python tools\daemon.py autostart install      # 写用户「启动」文件夹（无需管理员）
+```
+
+设计要点：
+
+- 每个组件一个独立后台进程：`CREATE_NO_WINDOW`（无黑框）+ stdin=NUL + 输出→`logs/run/<name>.out`，
+  pid 落盘 `logs/run/<name>.pid`（json：pid/started/argv/out）。
+- **探活不用 `os.kill(pid,0)`**（Windows 上那是直接杀进程）→ `OpenProcess` + `GetExitCodeProcess==259`。
+- 停止用 `taskkill /F /T /PID`（`net_sensor` 会起 PowerShell 事件源 / llama-server 子进程，要连树收）。
+- 组件：`ids`（`ids.cli sniff --seconds 0 --block`，0=无限）、`monitor`（`net_sensor --loop --notify`，`--llm` 可选）、
+  `p2p`（`p2p.cli node --id <主机名> --port 8200`）、`gui`（`gui/server.py --read-only`，带托盘）。
+- GUI 的带令牌 URL 由 `gui/server.py` 写进 `logs/gui_runtime.json`，`daemon.py status` 直接读它并校验 pid 存活。
+- 组件**意外退出**时 `status` 会把 `.out` 最后一行打出来当原因（例：`ids` 无抓包源/非管理员）。
+
 | 模块 | 通过 |
 | --- | --- |
 | ids | 23 / 23 |
@@ -176,6 +199,7 @@ python tools/selftest_summary.py     # 汇总 logs/*_selftest.json
 | p2p | 14 / 14 |
 | soceng | 17 / 17 |
 | actions（含 firewall 适配器） | 38 / 38 |
+| daemon（后台常驻） | 10 / 10 |
 | 其余既有模块（incident / integration / lowlevel / mesh / notify / win_compat …） | 全过 |
 
 ## 8. 安全边界（写清楚，不夸大）

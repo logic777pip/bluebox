@@ -35,6 +35,7 @@ SCRIPTS: List[Tuple[str, List[str]]] = [
     ("proc_watch", ["tools/proc_watch.py"]),
     ("smoke_wiring", ["tools/smoke_wiring.py", "--json", "--out", "logs/smoke_wiring.json"]),
     ("smoke_host_defense", ["tools/smoke_host_defense.py"]),
+    ("daemon", ["tools/daemon.py", "selftest"]),
 ]
 
 
