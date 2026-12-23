@@ -432,8 +432,21 @@ class LlamaCppBackend(BaseBackend):
         # 可选采样控制：评测需要**可复现**，因此支持 temperature=0 + top_k=1 贪心解码
         self.top_k = cfg.get("top_k")
         self.seed = cfg.get("seed")
-        # llama-server 单模型部署，model 字段可为任意占位符
-        self.model = str(cfg.get("model") or "local-gguf")
+        # llama-server 单模型部署：model 字段优先用模型注册表（agent/models.py）里的 active 名，
+        # 这样换 GGUF 只要 `python -m agent.models use <name>`，不用改配置/代码。
+        self.model = str(cfg.get("model") or "")
+        self.registry_model = ""
+        if not self.model or self.model == "local-gguf":
+            try:
+                from agent.models import active_entry  # noqa: PLC0415
+                act = active_entry() or {}
+                if act.get("name"):
+                    self.model = str(act["name"])
+                    self.registry_model = str(act["name"])
+            except Exception:  # noqa: BLE001
+                pass
+        if not self.model:
+            self.model = "local-gguf"
         # R4：不硬编码凭据；本地服务默认无鉴权，若启用 --api-key 则从环境变量取
         self.api_key = os.environ.get("LLAMACPP_API_KEY")
         # token 计量：llama-server 的 OpenAI 兼容响应带 usage，逐次累加便于评测统计开销。
@@ -447,6 +460,15 @@ class LlamaCppBackend(BaseBackend):
                 return resp.status == 200
         except Exception:  # noqa: BLE001
             return False
+
+    def server_model(self) -> str:
+        """llama-server 实际在跑的 model_path（/props）。拿不到返回空串。"""
+        try:
+            with urllib.request.urlopen(f"{self.base}/props", timeout=5) as resp:
+                d = json.loads(resp.read().decode("utf-8", "replace"))
+            return str(d.get("model_path") or d.get("model") or "")
+        except Exception:  # noqa: BLE001
+            return ""
 
     def generate(self, system: str, user: str, max_new_tokens: int = 512) -> str:
         body: Dict[str, Any] = {

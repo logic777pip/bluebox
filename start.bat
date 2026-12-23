@@ -76,7 +76,8 @@ if /i "%~1"=="fw" goto :act7
 if /i "%~1"=="8" goto :act8
 if /i "%~1"=="soceng" goto :act8
 if /i "%~1"=="9" goto :act9
-if /i "%~1"=="model" goto :act9
+if /i "%~1"=="llm" goto :act9
+if /i "%~1"=="serve" goto :act9
 if /i "%~1"=="b" goto :actb
 if /i "%~1"=="bg" goto :actb
 if /i "%~1"=="s" goto :acts
@@ -90,6 +91,9 @@ if /i "%~1"=="deploy" goto :actd
 if /i "%~1"=="all" goto :actd
 if /i "%~1"=="l" goto :actl
 if /i "%~1"=="light" goto :actl
+if /i "%~1"=="m" goto :actm
+if /i "%~1"=="model" goto :actm
+if /i "%~1"=="models" goto :actm
 if /i "%~1"=="0" goto :eof
 if /i "%~1"=="q" goto :eof
 
@@ -107,6 +111,7 @@ echo   [6] read-only GUI console
 echo   [7] firewall block status
 echo   [8] social-engineering check (attachment / URL / USB)
 echo   [9] local model service (llama.cpp via start.ps1)
+echo   [M] llama.cpp model registry: list / use <name> / doctor
 echo   [D] ONE-CLICK: deploy deps + discover tools + START ALL modules (background)
 echo   [B] background daemon: start (normal profile) ids+monitor+p2p+fw-expire+GUI
 echo   [L] background daemon: start LIGHT profile (monitor+GUI only, ~92MB)
@@ -131,6 +136,7 @@ if /i "%CH%"=="l" goto :actl
 if /i "%CH%"=="s" goto :acts
 if /i "%CH%"=="x" goto :actx
 if /i "%CH%"=="a" goto :acta
+if /i "%CH%"=="m" goto :actm
 if /i "%CH%"=="d" goto :actd
 if "%CH%"=="0" goto :eof
 echo invalid input: %CH%
@@ -283,6 +289,36 @@ if "%INTERACTIVE%"=="1" (
     goto :menu
 )
 exit /b %RC%
+
+rem ===================================================================== M
+:actm
+echo.
+echo === [M] llama.cpp model registry ===
+set "SUB=l"
+if "%INTERACTIVE%"=="1" set /p "SUB=[l]ist / [u]se <name> / [d]octor? [default l]: "
+if /i "%SUB%"=="u" goto :model_use
+if /i "%SUB%"=="d" goto :model_doc
+"%PYEXE%" %PYARGS% -m agent.models list
+"%PYEXE%" %PYARGS% -m agent.models doctor
+set "RC=%ERRORLEVEL%"
+goto :done
+
+:model_use
+set "MNAME="
+set /p "MNAME=model name (see [l]ist): "
+if "%MNAME%"=="" (
+    echo no model name
+    set "RC=2"
+    goto :done
+)
+"%PYEXE%" %PYARGS% -m agent.models use %MNAME% --apply
+set "RC=%ERRORLEVEL%"
+goto :done
+
+:model_doc
+"%PYEXE%" %PYARGS% -m agent.models doctor
+set "RC=%ERRORLEVEL%"
+goto :done
 
 rem ===================================================================== D
 :actd

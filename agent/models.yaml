@@ -1,0 +1,33 @@
+# ============================================================================
+#  agent/models.yaml — llama.cpp 安全模型：授权目录 + 自动发现
+# ============================================================================
+# 只从这个「授权目录」里自动发现 *.gguf（换模型 = 往目录里放 GGUF 即可）。
+# 改这里就能换模型来源目录；也可以用环境变量 BT_MODELS_DIR 临时覆盖（优先级最高）。
+models_dir: deployment/llamacpp/models
+extra_dirs:
+  - D:/models                  # 额外授权目录（不存在会被忽略）
+
+# 自动扫描限制（只 stat 文件，不读内容；防止大目录拖慢）
+scan:
+  max_depth: 2                 # 相对授权目录的层数：0=只看顶层，2=顶层+两层子目录
+  limit: 200                   # 最多发现多少个 gguf
+
+# 自动发现条目的默认启动参数（可用 `models.py add` 给某个模型覆盖）
+defaults:
+  ctx: 4096
+  ngl: 99                      # 99 = 全部层 offload 到 GPU
+  port: 8080
+
+# 当前生效的模型名 = gguf 文件名去掉扩展名（自动发现的名字）
+active: qwen2.5-3b-blue-team-q4_k_m
+
+# 显式条目（可选）：只有需要给某个模型单独设 ctx/ngl/port 时才写；同名会覆盖自动发现
+models: []
+# 例：
+# models:
+#   - name: qwen2.5-7b-blue-team
+#     gguf: D:/models/qwen2.5-7b-blue-team-q4_k_m.gguf
+#     ctx: 8192
+#     ngl: 99
+#     port: 8080
+#     notes: 7B 安全模型

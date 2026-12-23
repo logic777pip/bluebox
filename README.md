@@ -73,6 +73,24 @@ python -m soceng.cli attach "发票.pdf.lnk" --json                    # 附件 
 
 Agent / 训练 / 部署 / 靶场 / 树莓派 IDS 等命令，全部在 [开发报告](docs/DEVELOPMENT_REPORT.md) 与 `docs/` 里。
 
+## 换模型：llama.cpp 授权目录 + 自动发现
+
+`agent/models.yaml` 指定**授权模型目录**（默认 `deployment/llamacpp/models`，`extra_dirs` 可加 `D:/models`）；
+往目录里放 `.gguf` 就会被自动发现，无需登记：
+
+```powershell
+python -m agent.models dir                 # 授权目录（在不在、有几个 gguf）
+python -m agent.models list                # 自动发现到的模型（★ = 当前 active）
+python -m agent.models use <name> --apply  # 切换 active，并重启 llama-server 加载它
+python -m agent.models doctor              # 校验：目录 / GGUF / llama-server /props 是否一致
+```
+
+- `start.bat` 菜单 **[M]** = 同一入口；`start.ps1 -Action up` 与 `deploy_llamacpp.py serve`
+  在没显式给 `--model` 时会自动用注册表 active 的 GGUF。
+- 安全边界：只从授权目录（`models_dir` / `extra_dirs` / 环境变量 `BT_MODELS_DIR`）发现模型，
+  目录外的文件不会被自动当成模型；本模块只 `stat` 文件不解析内容。
+- 需要给某个模型单独设 `ctx`/`ngl`/`port` 时：`python -m agent.models add <name> --gguf <path> --ctx 8192`（同名覆盖自动发现）。
+
 ## 模块地图
 
 | 目录 | 干什么 | 自检 |
@@ -84,7 +102,7 @@ Agent / 训练 / 部署 / 靶场 / 树莓派 IDS 等命令，全部在 [开发�
 | `memscan/` | 进程内存扫描 + **结构级**启发式（PE / .NET） | 24 |
 | `actions/` | PDCERF 动作层：schema、执行器、适配器（含 `firewall`） | 38 |
 | `security/` | 安全基线：脱敏、动作闸门 G1–G5、编造判据、机制级审计 | 多个 |
-| `agent/` `rag/` `intel/` | 主 Agent、抗幻觉检索、威胁情报富化 | — |
+| `agent/` `rag/` `intel/` | 主 Agent、抗幻觉检索、威胁情报富化；**模型注册表 `agent/models.py`（授权目录自动发现＋切换）** | 16 |
 | `integration/` `mesh/` | 安全工具发现/绑定、MCP、多主机协作（中心协调器版） | 34 / 16 |
 | `forensics/` `sandbox/` | KAPE 取证联动、沙箱只读固化与交接 | — |
 | `raspi-ids/` | 树莓派旁路 IDS 装置（Suricata + Redis Stream） | — |

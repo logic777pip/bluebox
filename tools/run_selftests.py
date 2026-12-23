@@ -36,10 +36,15 @@ SCRIPTS: List[Tuple[str, List[str]]] = [
     ("smoke_wiring", ["tools/smoke_wiring.py", "--json", "--out", "logs/smoke_wiring.json"]),
     ("smoke_host_defense", ["tools/smoke_host_defense.py"]),
     ("daemon", ["tools/daemon.py", "selftest"]),
+    ("models", ["-m", "agent.models", "selftest"]),
 ]
 
 
 def main(argv: List[str] | None = None) -> int:
+    try:                                   # GBK 控制台/管道会因非 GBK 字符报错
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
     ap = argparse.ArgumentParser(description="跑全量自检并汇总")
     ap.add_argument("--quiet", action="store_true", help="不打印每个自检的原始输出")
     args = ap.parse_args(argv)
@@ -69,7 +74,8 @@ def main(argv: List[str] | None = None) -> int:
 
     script_fail = 0
     for name, argv2 in SCRIPTS:
-        if not (ROOT / argv2[0]).exists():
+        # argv[0] 为 "-m" 时表示模块式调用（如 -m agent.models selftest）
+        if argv2[0] != "-m" and not (ROOT / argv2[0]).exists():
             print(f"  [SKIP] {name}（缺少 {argv2[0]}）")
             continue
         p = subprocess.run([sys.executable, *argv2], cwd=str(ROOT), capture_output=True,
