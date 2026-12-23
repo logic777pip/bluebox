@@ -17,11 +17,20 @@ set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 set "RC=0"
 
+rem ---------- interactive flag (needed before python detection) ----------
+set "INTERACTIVE=1"
+if not "%~1"=="" set "INTERACTIVE=0"
+
 rem ---------- locate python ----------
+rem  lookup order: BTAGENT_PYTHON env override -> .venv / venv next to repo ->
+rem  ../.venv / ../venv (worktree / VM layout C:\bt\venv) -> VIRTUAL_ENV -> py -> python
 set "PYEXE="
 set "PYARGS="
-if exist "%ROOT%.venv\Scripts\python.exe" set "PYEXE=%ROOT%.venv\Scripts\python.exe"
+if defined BTAGENT_PYTHON if exist "%BTAGENT_PYTHON%" set "PYEXE=%BTAGENT_PYTHON%"
+if not defined PYEXE if exist "%ROOT%.venv\Scripts\python.exe" set "PYEXE=%ROOT%.venv\Scripts\python.exe"
+if not defined PYEXE if exist "%ROOT%venv\Scripts\python.exe" set "PYEXE=%ROOT%venv\Scripts\python.exe"
 if not defined PYEXE if exist "%ROOT%..\.venv\Scripts\python.exe" set "PYEXE=%ROOT%..\.venv\Scripts\python.exe"
+if not defined PYEXE if exist "%ROOT%..\venv\Scripts\python.exe" set "PYEXE=%ROOT%..\venv\Scripts\python.exe"
 if not defined PYEXE if defined VIRTUAL_ENV if exist "%VIRTUAL_ENV%\Scripts\python.exe" set "PYEXE=%VIRTUAL_ENV%\Scripts\python.exe"
 if not defined PYEXE (
     py -3 --version >nul 2>nul
@@ -35,18 +44,21 @@ if not defined PYEXE (
     if not errorlevel 1 set "PYEXE=python"
 )
 if not defined PYEXE (
+    python3 --version >nul 2>nul
+    if not errorlevel 1 set "PYEXE=python3"
+)
+if not defined PYEXE (
     echo [X] Python not found. Install Python 3.10+ or create .venv:
     echo     python -m venv .venv
     echo     .venv\Scripts\python.exe -m pip install -r requirements.txt
-    pause
+    echo     or set BTAGENT_PYTHON=C:\path\to\python.exe
+    if "%INTERACTIVE%"=="1" pause
     exit /b 1
 )
 
 cd /d "%ROOT%"
 
 rem ---------- dispatch by argument (non-interactive) ----------
-set "INTERACTIVE=1"
-if not "%~1"=="" set "INTERACTIVE=0"
 if /i "%~1"=="1" goto :act1
 if /i "%~1"=="selftest" goto :act1
 if /i "%~1"=="2" goto :act2
