@@ -399,8 +399,12 @@ def list_reports() -> List[Dict[str, Any]]:
 
     def _add(p: Path, kind: str, title: str = "") -> None:
         if p.is_file():
+            # 案例类报告的文件名都叫 CASE.md —— 列表里必须带上案件目录名，
+            # 否则一屏十几个 "CASE.md" 根本分不出是哪一单。
+            generic = p.name in ("CASE.md", "payload_report.md", "HANDOFF.md")
             items.append({"path": str(p.relative_to(PROJECT_ROOT)).replace("\\", "/"),
                           "name": p.name, "kind": kind, "title": title,
+                          "label": (p.parent.name + "/" + p.name) if generic else p.name,
                           "size": p.stat().st_size,
                           "modified": time.strftime("%Y-%m-%d %H:%M:%S",
                                                     time.localtime(p.stat().st_mtime))})
@@ -449,27 +453,333 @@ def list_logs() -> List[Dict[str, Any]]:
     return out
 
 
-def tail_log(rel: str, lines: int = 300) -> Dict[str, Any]:
-    """读日志尾部 N 行。按 UTF-8 读（本项目的日志都是 UTF-8）。"""
+def _count_lines(p: Path) -> int:
+    """数出总行数（只数换行字节，不解码 → 几十 MB 的日志也很快）。"""
+    n = 0
+    last = b"\n"
+    with p.open("rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            n += chunk.count(b"\n")
+            last = chunk[-1:]
+    if last != b"\n":
+        n += 1          # 最后一行没有换行符收尾
+    return n
+
+
+def _scan_region(p: Path, start_line: int, end_line: int) -> List[str]:
+    """读 [start_line, end_line] 区间（1 起、含两端）。只解码区间内的行。"""
+    out: List[str] = []
+    if end_line < start_line:
+        return out
+    n = 0
+    with p.open("rb") as fh:
+        for raw in fh:
+            n += 1
+            if n < start_line:
+                continue
+            if n > end_line:
+                break
+            out.append(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
+    return out
+
+
+def _tail_region(p: Path, lines: int) -> Tuple[int, List[str], int]:
+    """读尾部 `lines` 行。返回 `(首行行号, 行列表, 总行数)`。
+
+    大日志不整个解码：先按 `size - lines*400` 估起点，再把这段前缀**只数换行**
+    得到绝对行号 —— 界面要显示真实行号，否则"跳到第 N 行"和记事本对不上。
+    """
+    size = p.stat().st_size
+    start = max(0, size - lines * 400)
+    with p.open("rb") as fh:
+        before = 0
+        partial = False
+        if start:
+            rem = start
+            while rem > 0:
+                chunk = fh.read(min(1 << 20, rem))
+                if not chunk:
+                    break
+                before += chunk.count(b"\n")
+                rem -= len(chunk)
+            fh.seek(start - 1)
+            partial = fh.read(1) != b"\n"
+            if partial:
+                fh.readline()        # 丢掉跨过起点的残行
+        text = fh.read().decode("utf-8", errors="replace")
+    all_lines = text.splitlines() if text else []
+    body = all_lines[-lines:] if len(all_lines) > lines else all_lines
+    first = before + (1 if partial else 0) + (len(all_lines) - len(body)) + 1
+    return first, body, first + len(body) - 1
+
+
+def tail_log(rel: str, lines: int = 300, *, around: Optional[int] = None,
+             window: int = 300) -> Dict[str, Any]:
+    """读日志。按 UTF-8 读（本项目的日志都是 UTF-8）。
+
+    两种模式：
+      * 默认：**尾部** `lines` 行（实时看日志）
+      * `around=N`：以第 N 行为中心取 `window` 行 —— 供"点击跳转到日志行"用
+
+    两种模式都返回 `first_line` / `total_lines`，界面据此显示**真实行号**。
+    """
     n = _safe_rel(rel, VIEWABLE_LOGS)
     p = PROJECT_ROOT / n
     if not p.is_file():
-        return {"path": n, "exists": False, "lines": [], "text": ""}
-    lines = max(1, min(int(lines), 5000))
+        return {"path": n, "exists": False, "lines": [], "text": "",
+                "first_line": 0, "total_lines": 0, "around": None}
     try:
-        # 只读尾部：大日志不要整个读进内存
-        size = p.stat().st_size
-        with p.open("rb") as fh:
-            fh.seek(max(0, size - lines * 400))
-            raw = fh.read()
-        text = raw.decode("utf-8", errors="replace")
-        body = text.splitlines()[-lines:]
+        if around is not None:
+            total = _count_lines(p)
+            win = max(20, min(int(window or 300), 2000))
+            center = max(1, min(int(around), max(1, total)))
+            first = max(1, center - win // 2)
+            last = min(max(1, total), first + win - 1)
+            first = max(1, last - win + 1)
+            body = _scan_region(p, first, last)
+        else:
+            first, body, total = _tail_region(p, max(1, min(int(lines), 5000)))
     except OSError as exc:
         raise GuiError(f"读日志失败：{exc}") from exc
-    return {"path": n, "exists": True, "size": size,
+    return {"path": n, "exists": True, "size": p.stat().st_size,
             "modified": time.strftime("%Y-%m-%d %H:%M:%S",
                                       time.localtime(p.stat().st_mtime)),
-            "lines": body, "text": "\n".join(body)}
+            "lines": body, "text": "\n".join(body),
+            "first_line": first, "total_lines": total,
+            "around": int(around) if around is not None else None}
+
+
+# --------------------------------------------------------------------------- #
+# 全局搜索（概览页）
+# --------------------------------------------------------------------------- #
+#
+# 四组结果：日志行 / 报告 / 样本 / 栏目。点击分别跳转到：
+#   日志行 → 日志页并在该行高亮居中   报告 → 报告页并高亮关键词
+#   样本   → 所属案件报告（没有报告就只显示路径与哈希，不假装能打开）
+#   栏目   → 直接切到对应页面
+#
+# 关键实现约束：**行号必须是文件绝对行号**。搜索只扫大日志的尾部若干 MB
+# （不能把 50MB 日志整个解码进内存），但换行数照数，所以定位是准的。
+
+#: "栏目"这一组的数据源。同义词写死在 keys 里 —— 不去猜，猜错比不跳更糟。
+PAGE_CATALOG: List[Dict[str, str]] = [
+    {"page": "overview", "title": "概览", "desc": "运行状态、执行环境与全局搜索",
+     "keys": "概览 总览 首页 overview 状态 运行环境 适配器 搜索"},
+    {"page": "config", "title": "配置", "desc": "编辑所有 YAML 配置（校验 + 备份）",
+     "keys": "配置 config yaml 编辑 设置 参数"},
+    {"page": "reports", "title": "报告", "desc": "检测报告与案例文档（按时间排列）",
+     "keys": "报告 report 检测报告 案例 markdown 列表"},
+    {"page": "logs", "title": "日志", "desc": "传感器、审计与流水日志",
+     "keys": "日志 log logs 审计 流水 行号"},
+    {"page": "threat", "title": "威胁建模", "desc": "资产、检测能力、实际观测与盲区",
+     "keys": "威胁建模 威胁 threat 资产 检测能力 观测 盲区 pdcerf"},
+    {"page": "contain", "title": "封锁", "desc": "手动封禁/解禁 IP",
+     "keys": "封锁 封禁 防火墙 拦截 block firewall 解封 阻断"},
+    {"page": "whitelist", "title": "白名单", "desc": "降噪白名单（只降敏感度）",
+     "keys": "白名单 whitelist 降噪 例外 误报"},
+    {"page": "actions", "title": "AI 动作", "desc": "动作台账、撤销与审计",
+     "keys": "动作 台账 ai 动作 撤销 undo 审计 执行"},
+    {"page": "kape", "title": "KAPE 取证", "desc": "主机痕迹采集",
+     "keys": "kape 取证 采集 forensics 痕迹 证据"},
+]
+
+
+def _case_report(case_id: str) -> str:
+    """按 case_id 找对应的案件报告（找不到返回空串）。
+
+    顺序按"信息量从高到低"：取证案例 → 沙箱案例 → 载荷分析 → 人工交接。
+    每类案件的产物文件名不一样（CASE.md / payload_report.md / HANDOFF.md），
+    少认一种就会在界面上显示成"没有报告"，那是假信息。
+    """
+    cid = str(case_id or "").strip()
+    if not cid:
+        return ""
+    for tpl in ("logs/forensics/{}/CASE.md",
+                "logs/sandbox/cases/{}/CASE.md",
+                "logs/sandbox/cases/{}/payload_report.md",
+                "logs/sandbox/cases/{}/HANDOFF.md"):
+        rel = tpl.format(cid)
+        if (PROJECT_ROOT / rel).is_file():
+            return rel
+    return ""
+
+
+def _scan_matches(p: Path, q_lower: str, *, limit: int, which: str,
+                  max_bytes: int = 4_000_000) -> Tuple[List[Tuple[int, str]], int]:
+    """在一个文件里找命中的行。返回 `([(行号, 文本)], 命中总数)`。
+
+    只扫尾部 `max_bytes`（大日志不整个进内存），但行号仍是**文件绝对行号**。
+    """
+    size = p.stat().st_size
+    skip = max(0, size - max_bytes)
+    hits: List[Tuple[int, str]] = []
+    total = 0
+    lineno = 0
+    with p.open("rb") as fh:
+        if skip:
+            rem = skip
+            while rem > 0:
+                chunk = fh.read(min(1 << 20, rem))
+                if not chunk:
+                    break
+                lineno += chunk.count(b"\n")
+                rem -= len(chunk)
+            fh.seek(skip - 1)
+            if fh.read(1) != b"\n":
+                fh.readline()          # 丢掉跨过起点的残行
+                lineno += 1
+        for raw in fh:
+            lineno += 1
+            text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            if q_lower and q_lower in text.lower():
+                total += 1
+                if which == "last":
+                    hits.append((lineno, text))
+                    if len(hits) > limit:
+                        hits.pop(0)
+                elif len(hits) < limit:
+                    hits.append((lineno, text))
+    return hits, total
+
+
+def search_all(query: str, *, kinds: Optional[List[str]] = None, path: str = "",
+               limit: int = 20, which: str = "last",
+               max_bytes: int = 4_000_000) -> Dict[str, Any]:
+    """全局搜索：日志行 / 报告 / 样本 / 栏目。
+
+    `which="last"`（默认）取**最近**的 N 处命中 —— 看日志的人要的是最近发生的事；
+    `which="first"` 取最早 N 处。`path` 可把搜索限定到单个文件（点击跳转时用）。
+    """
+    q = str(query or "").strip()
+    if not q:
+        raise GuiError("搜索关键词不能为空")
+    all_kinds = ("logs", "reports", "samples", "pages")
+    if kinds is None:
+        kinds = list(all_kinds)
+    kinds = [k for k in kinds if k in all_kinds]
+    if not kinds:
+        raise GuiError("没有可搜索的分组（kinds 只能是 logs/reports/samples/pages）")
+    limit = max(1, min(int(limit or 20), 100))
+    which = "first" if str(which).lower() == "first" else "last"
+    ql = q.lower()
+    started = time.time()
+
+    res: Dict[str, Any] = {"query": q, "kinds": kinds, "limit": limit,
+                           "which": which, "path": path or "", "groups": {}}
+
+    # -- 日志 --
+    if "logs" in kinds:
+        targets = [_safe_rel(path, VIEWABLE_LOGS)] if path else list(VIEWABLE_LOGS)
+        items: List[Dict[str, Any]] = []
+        total = 0
+        # 全局模式每个文件只取前几处：否则"最近被写过"的那一个文件（如 agent_audit）
+        # 会把配额吃光，界面看起来像"只在一个文件里命中"。
+        per_file = limit if path else max(2, min(3, limit))
+        for rel in targets:
+            p = PROJECT_ROOT / rel
+            if not p.is_file():
+                continue
+            hits, cnt = _scan_matches(p, ql, limit=per_file, which=which,
+                                      max_bytes=max_bytes)
+            total += cnt
+            mtime = time.strftime("%Y-%m-%d %H:%M:%S",
+                                  time.localtime(p.stat().st_mtime))
+            for lineno, text in hits:
+                items.append({"path": rel, "file": p.name, "line": lineno,
+                              "text": text[:400], "modified": mtime,
+                              "_mtime": p.stat().st_mtime})
+        # 按"最近"排（文件修改时间 → 行号），而不是按文件名：
+        # 按文件名排会让字典序第一的日志吃掉全部配额，看起来像"只搜到一个文件"。
+        items.sort(key=lambda x: (x["_mtime"], x["line"]), reverse=(which == "last"))
+        for it in items:
+            it.pop("_mtime", None)
+        res["groups"]["logs"] = {"total": total, "items": items[:limit],
+                                 "truncated": len(items) > limit}
+
+    # -- 报告 --
+    if "reports" in kinds:
+        reps = list_reports()
+        if path:
+            want = str(path).replace("\\", "/")
+            reps = [r for r in reps if r["path"] == want]
+        items = []
+        total = 0
+        for r in reps:
+            try:
+                text = (PROJECT_ROOT / r["path"]).read_text(
+                    encoding="utf-8", errors="replace")[:400_000]
+            except OSError:
+                continue
+            hits = [(i + 1, ln) for i, ln in enumerate(text.splitlines())
+                    if ql in ln.lower()]
+            if not hits:
+                continue
+            total += len(hits)
+            take = hits[:limit] if which == "first" else hits[-limit:]
+            for lineno, ln in take:
+                items.append({"path": r["path"], "name": r["name"], "kind": r["kind"],
+                              "label": r.get("label") or r["name"],
+                              "modified": r["modified"], "line": lineno,
+                              "text": ln.strip()[:300]})
+        res["groups"]["reports"] = {"total": total, "items": items[:limit],
+                                    "truncated": len(items) > limit}
+
+    # -- 样本（只读库；只按文件名/哈希/案件号匹配，不去 grep 二进制内容）--
+    if "samples" in kinds:
+        items = []
+        try:
+            from sandbox import vault_dir
+            v = vault_dir()
+        except Exception:  # noqa: BLE001
+            v = None
+        if v is not None and v.is_dir():
+            for case_dir in sorted(v.iterdir()):
+                if not case_dir.is_dir():
+                    continue
+                man: Dict[str, Any] = {}
+                mp = case_dir / "manifest.json"
+                if mp.is_file():
+                    try:
+                        man = json.loads(mp.read_text(encoding="utf-8",
+                                                      errors="replace")) or {}
+                    except ValueError:
+                        man = {}
+                case_id = str(man.get("case_id") or "")
+                hashes = man.get("hashes") or {}
+                sha256 = str(hashes.get("sha256") or "")
+                for f in sorted(case_dir.iterdir()):
+                    if not f.is_file() or f.name == "manifest.json":
+                        continue
+                    hay = " ".join([f.name, case_dir.name, case_id, sha256]).lower()
+                    if ql not in hay:
+                        continue
+                    try:
+                        rel = str(f.relative_to(PROJECT_ROOT)).replace("\\", "/")
+                    except ValueError:
+                        rel = str(f).replace("\\", "/")
+                    items.append({"path": rel, "name": f.name, "case_id": case_id,
+                                  "sha256": sha256, "size": f.stat().st_size,
+                                  "report": _case_report(case_id),
+                                  "vault": case_dir.name})
+        res["groups"]["samples"] = {"total": len(items), "items": items[:limit],
+                                    "truncated": len(items) > limit}
+
+    # -- 栏目 --
+    if "pages" in kinds:
+        items = []
+        for pg in PAGE_CATALOG:
+            hay = " ".join([pg["page"], pg["title"], pg["desc"], pg["keys"]]).lower()
+            if ql in hay:
+                items.append(dict(pg))
+        res["groups"]["pages"] = {"total": len(items), "items": items[:limit],
+                                  "truncated": len(items) > limit}
+
+    res["elapsed_ms"] = int((time.time() - started) * 1000)
+    res["counts"] = {k: int(v.get("total", 0)) for k, v in res["groups"].items()}
+    return res
 
 
 # --------------------------------------------------------------------------- #
@@ -532,13 +842,21 @@ def threat_model() -> Dict[str, Any]:
         m["detection"] = {"error": f"{type(exc).__name__}: {exc}", "rules": []}
 
     # 观测到的（近 500 条事件按规则聚合）
+    # 同时记下**每条规则/每个进程最近一次出现在哪一行**：
+    # 界面上"实际观测到什么"要能点进去看原始日志行，而不是只给一个汇总数字。
     observed: Dict[str, Any] = {"events": 0, "by_rule": {}, "top_procs": {},
-                               "routed": {}, "sources": {}}
+                                "routed": {}, "sources": {},
+                                "rule_lines": {}, "proc_lines": {},
+                                "log": "logs/net_sensor_events.jsonl"}
     try:
         ev = PROJECT_ROOT / "logs/net_sensor_events.jsonl"
-        recs: List[Dict[str, Any]] = []
         if ev.is_file():
-            for line in ev.read_text(encoding="utf-8", errors="replace").splitlines()[-500:]:
+            all_lines = ev.read_text(encoding="utf-8",
+                                     errors="replace").splitlines()
+            tail = all_lines[-500:]
+            base = len(all_lines) - len(tail) + 1      # tail[0] 是第 base 行
+            for offset, line in enumerate(tail):
+                lineno = base + offset
                 line = line.strip()
                 if not line:
                     continue
@@ -546,17 +864,21 @@ def threat_model() -> Dict[str, Any]:
                     o = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(o, dict):
-                    recs.extend(o.get("facts") or [o])
-        observed["events"] = len(recs)
-        for r in recs:
-            for rule in (r.get("rules") or []):
-                observed["by_rule"][rule] = observed["by_rule"].get(rule, 0) + 1
-            p = str(r.get("proc") or "?")
-            observed["top_procs"][p] = observed["top_procs"].get(p, 0) + 1
-            route = str(r.get("route") or "未研判")
-            observed["routed"][route] = observed["routed"].get(route, 0) + 1
-            observed["sources"]["net_sensor"] = observed["sources"].get("net_sensor", 0) + 1
+                if not isinstance(o, dict):
+                    continue
+                for r in (o.get("facts") or [o]):
+                    if not isinstance(r, dict):
+                        continue
+                    observed["events"] += 1
+                    for rule in (r.get("rules") or []):
+                        observed["by_rule"][rule] = observed["by_rule"].get(rule, 0) + 1
+                        observed["rule_lines"][rule] = lineno
+                    p = str(r.get("proc") or "?")
+                    observed["top_procs"][p] = observed["top_procs"].get(p, 0) + 1
+                    observed["proc_lines"][p] = lineno
+                    route = str(r.get("route") or "未研判")
+                    observed["routed"][route] = observed["routed"].get(route, 0) + 1
+                    observed["sources"]["net_sensor"] = observed["sources"].get("net_sensor", 0) + 1
         observed["by_rule"] = dict(sorted(observed["by_rule"].items(),
                                           key=lambda x: -x[1])[:12])
         observed["top_procs"] = dict(sorted(observed["top_procs"].items(),
@@ -689,17 +1011,40 @@ def _read_audit(path: Path, limit: int = 400) -> List[Dict[str, Any]]:
     return out
 
 
+def _read_audit_numbered(path: Path, limit: int = 400) -> List[Tuple[int, Dict[str, Any]]]:
+    """同 `_read_audit`，但带上**文件绝对行号**（界面点击要跳到那一行）。"""
+    if not path.is_file():
+        return []
+    raw = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    start = max(0, len(raw) - limit)
+    out: List[Tuple[int, Dict[str, Any]]] = []
+    for i in range(start, len(raw)):
+        line = raw[i].strip()
+        if not line:
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(o, dict):
+            out.append((i + 1, o))
+    return out
+
+
 def actions_journal(limit: int = 200) -> Dict[str, Any]:
     """AI 动作台账 + 可撤销性判定。
 
     可撤销性是从**动作语义**推出来的，不是猜的；拿不准的一律标成不可撤（fail-closed），
     免得界面上给个"撤销"按钮、点下去却没有效果（那比没有按钮更糟）。
+
+    每条还带 `line`（在 `logs/action_audit.jsonl` 里的行号）与 `report`（该案件报告，
+    若有）—— 台账要能点回原始记录，否则"台账"只是不可核对的转述。
     """
-    recs = _read_audit(PROJECT_ROOT / "logs/action_audit.jsonl", limit=400)
+    recs = _read_audit_numbered(PROJECT_ROOT / "logs/action_audit.jsonl", limit=400)
     rules = {x.get("name") for x in containment_state()["rules"]}
 
     items: List[Dict[str, Any]] = []
-    for r in recs:
+    for lineno, r in recs:
         action = str(r.get("action") or "")
         status = str(r.get("status") or "")
         dry = bool(r.get("dry_run"))
@@ -734,6 +1079,9 @@ def actions_journal(limit: int = 200) -> Dict[str, Any]:
             "undoable": undoable, "undo_kind": undo_kind, "note": note,
             "policy_reason": r.get("policy_reason") or "",
             "observations": str(r.get("observations") or "")[:300],
+            "line": lineno,
+            "log": "logs/action_audit.jsonl",
+            "report": _case_report(r.get("case_id")),
         })
     items.reverse()      # 最新在前
 
@@ -1018,6 +1366,71 @@ def selftest() -> int:
     except GuiError:
         chk("日志读取拒绝越权路径", True)
 
+    # -- 行号定位（"点击跳到日志行"的地基：行号必须是文件**绝对**行号）--
+    with tempfile.TemporaryDirectory() as td:
+        tp = Path(td) / "x.log"
+        tp.write_text("\n".join(f"line-{i} needle" if i % 10 == 0 else f"line-{i}"
+                                for i in range(1, 501)) + "\n", encoding="utf-8")
+        chk("行数统计正确（500 行）", _count_lines(tp) == 500, _count_lines(tp))
+        first, body, total = _tail_region(tp, 10)
+        chk("尾部读取的首行行号正确（491）",
+            first == 491 and body[0].startswith("line-491"), f"{first} {body[:1]}")
+        chk("尾部读取推出的总行数正确", total == 500, total)
+        chk("区间读取与行号对得上",
+            _scan_region(tp, 100, 102) == ["line-100 needle", "line-101", "line-102"],
+            str(_scan_region(tp, 100, 102)))
+        hits, cnt = _scan_matches(tp, "needle", limit=5, which="last")
+        chk("查找取最后 5 处命中且总数正确",
+            cnt == 50 and [h[0] for h in hits] == [460, 470, 480, 490, 500],
+            f"{cnt} {[h[0] for h in hits]}")
+        hits2, cnt2 = _scan_matches(tp, "needle", limit=3, which="first")
+        chk("查找取最前 3 处命中",
+            cnt2 == 50 and [h[0] for h in hits2] == [10, 20, 30],
+            f"{cnt2} {[h[0] for h in hits2]}")
+        hits3, _ = _scan_matches(tp, "needle", limit=2, which="last", max_bytes=300)
+        chk("大文件只扫尾部时行号仍是绝对行号",
+            bool(hits3) and hits3[-1][0] == 500, str([h[0] for h in hits3]))
+
+    # -- around 模式：以某行为中心取窗口 --
+    ev_rel = "logs/net_sensor_events.jsonl"
+    if (PROJECT_ROOT / ev_rel).is_file():
+        total_ev = _count_lines(PROJECT_ROOT / ev_rel)
+        a = tail_log(ev_rel, around=min(30, total_ev), window=40)
+        chk("around 模式返回窗口且首行行号合理",
+            a["exists"] and a["first_line"] >= 1 and len(a["lines"]) >= 1,
+            f"first={a['first_line']} n={len(a['lines'])}")
+        chk("around 模式给出的总行数与文件一致",
+            a["total_lines"] == total_ev, f"{a['total_lines']} vs {total_ev}")
+
+    # -- 全局搜索（概览页）--
+    sres = search_all("conn_burst", limit=5)
+    chk("全局搜索返回四组（logs/reports/samples/pages）",
+        {"logs", "reports", "samples", "pages"} <= set(sres["groups"]),
+        str(list(sres["groups"])))
+    chk("搜索『封锁』能命中『封锁』栏目（可跳转）",
+        any(x["page"] == "contain"
+            for x in search_all("封锁", kinds=["pages"])["groups"]["pages"]["items"]),
+        str(search_all("封锁", kinds=["pages"])["groups"]["pages"]["items"])[:120])
+    try:
+        search_all("   ")
+        chk("空关键词被拒绝", False, "竟然通过了")
+    except GuiError:
+        chk("空关键词被拒绝", True)
+    try:
+        search_all("admin", kinds=["logs"], path="agent/config.yaml")
+        chk("搜索拒绝非日志路径（不能借搜索读任意文件）", False, "竟然通过了")
+    except GuiError:
+        chk("搜索拒绝非日志路径（不能借搜索读任意文件）", True)
+    lhits = (sres["groups"]["logs"]["items"] or [])
+    if lhits:
+        h0 = lhits[0]
+        p0 = PROJECT_ROOT / h0["path"]
+        chk("日志命中带绝对行号且落在文件范围内",
+            1 <= h0["line"] <= _count_lines(p0), h0["line"])
+        chk("命中行内容与行号对得上（不是错位一行）",
+            "conn_burst" in _scan_region(p0, h0["line"], h0["line"])[0],
+            _scan_region(p0, h0["line"], h0["line"])[0][:100])
+
     # -- 传感器探测：必须用 CIM，不能用 Get-Process --
     # PS 5.1 的 Get-Process 对象没有 CommandLine 属性，用它过滤会恒定返回
     # "已停止"（假告警）。做源码级守卫，防止以后被改回去。
@@ -1058,6 +1471,14 @@ def selftest() -> int:
     chk("威胁建模含 PDCERF 阶段", bool(tm.get("phases")))
     chk("威胁建模不复制文档而是读代码规则表",
         any(r["rule"] == "conn_burst" for r in tm["detection"]["rules"]))
+    _rl = (tm.get("observed") or {}).get("rule_lines") or {}
+    if _rl:
+        _rule, _ln = next(iter(_rl.items()))
+        _txt = _scan_region(PROJECT_ROOT / tm["observed"]["log"], _ln, _ln)[0]
+        chk("威胁建模『实际观测』带行号且指向真实行",
+            _rule in _txt, f"{_rule}@{_ln}: {_txt[:90]}")
+    else:
+        chk("威胁建模『实际观测』带行号且指向真实行", True, "暂无事件可定位（跳过）")
 
     # -- 白名单（走 core 的封装）--
     st = whitelist_state()
@@ -1090,6 +1511,14 @@ def selftest() -> int:
     chk("台账里的 dry_run 项标为无需撤销",
         all(("无需撤销" in i["note"]) for i in j["items"] if i["dry_run"]),
         str([i["action"] for i in j["items"] if i["dry_run"]][:3]))
+    _withline = [i for i in j["items"] if i.get("line")]
+    if _withline:
+        _it = _withline[0]
+        _lt = _scan_region(PROJECT_ROOT / _it["log"], _it["line"], _it["line"])[0]
+        chk("动作台账行号指向真实审计记录",
+            _it["action"] in _lt, f"{_it['action']}@{_it['line']}: {_lt[:90]}")
+    else:
+        chk("动作台账行号指向真实审计记录", True, "暂无动作记录（跳过）")
     try:
         action_undo("vault", {"path": "logs/sandbox/vault/x"})
         chk("撤销证据需显式确认", False, "竟然直接删了")

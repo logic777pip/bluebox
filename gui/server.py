@@ -155,7 +155,29 @@ def h_log(q: Dict[str, Any]) -> Any:
         n = int(q.get("lines") or 300)
     except (TypeError, ValueError):
         n = 300
-    return core.tail_log(q.get("path", ""), n)
+    around: Optional[int] = None
+    if q.get("around") not in (None, ""):
+        try:
+            around = int(q["around"])
+        except (TypeError, ValueError):
+            around = None
+    try:
+        window = int(q.get("window") or 300)
+    except (TypeError, ValueError):
+        window = 300
+    return core.tail_log(q.get("path", ""), n, around=around, window=window)
+
+
+def h_search(q: Dict[str, Any]) -> Any:
+    """/api/search：日志行 / 报告 / 样本 / 栏目。`path` 可把范围收到单个文件。"""
+    raw_kinds = str(q.get("kinds") or "").strip()
+    kinds = [x.strip() for x in raw_kinds.split(",") if x.strip()] or None
+    try:
+        limit = int(q.get("limit") or 20)
+    except (TypeError, ValueError):
+        limit = 20
+    return core.search_all(q.get("q", ""), kinds=kinds, path=str(q.get("path") or ""),
+                           limit=limit, which=str(q.get("which") or "last"))
 
 
 def h_threat(_q: Dict[str, Any]) -> Any:
@@ -258,6 +280,7 @@ ROUTES: Dict[str, Tuple[Callable[[Dict[str, Any]], Any], bool]] = {
     "/api/report": (h_report, False),
     "/api/logs": (h_logs, False),
     "/api/log": (h_log, False),
+    "/api/search": (h_search, False),
     "/api/threat": (h_threat, False),
     "/api/containment": (h_containment, False),
     "/api/whitelist": (h_whitelist, False),
@@ -625,6 +648,31 @@ def http_selftest() -> int:
         chk("能读日志尾部", code == 200, code)
         code, body = _req(base, "/api/log?path=../../etc/passwd", token=token)
         chk("日志接口拒绝越权路径", code == 400, f"{code} {body}")
+        code, body = _req(base,
+                          "/api/log?path=logs/net_sensor_events.jsonl&around=3&window=40",
+                          token=token)
+        chk("around 模式返回 first_line / total_lines（跳转定位用）",
+            code == 200 and "first_line" in body and "total_lines" in body
+            and isinstance(body.get("lines"), list), f"{code} {str(body)[:120]}")
+
+        # -- 全局搜索（概览页）--
+        code, body = _req(base, "/api/search?q=conn_burst&limit=3", token=token)
+        _g = (body or {}).get("groups") or {}
+        chk("全局搜索返回四组结果",
+            code == 200 and {"logs", "reports", "samples", "pages"} <= set(_g),
+            f"{code} {str(list(_g))[:120]}")
+        code, body = _req(base, "/api/search?q=", token=token)
+        chk("空关键词被拒绝（400）", code == 400, f"{code} {body}")
+        code, body = _req(base, "/api/search?q=admin&kinds=logs&path=agent/config.yaml",
+                          token=token)
+        chk("搜索的 path 不能越界到非日志文件", code == 400, f"{code} {body}")
+        code, body = _req(base,
+                          "/api/search?q=" + urllib.parse.quote("封锁") + "&kinds=pages",
+                          token=token)
+        _pages = ((body or {}).get("groups") or {}).get("pages") or {}
+        chk("搜索能命中『封锁』栏目（可跳转）",
+            code == 200 and any(x.get("page") == "contain" for x in _pages.get("items") or []),
+            f"{code} {str(body)[:160]}")
 
         # -- 写接口必须 POST --
         code, body = _req(base, "/api/config/write?path=agent/config.yaml", token=token)
