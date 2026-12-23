@@ -39,9 +39,15 @@ flowchart TB
 
 ```powershell
 # 一键启动（Windows）：双击或命令行
-.\start.bat              # 交互菜单（自检 / IDS+封禁 / 监控 / P2P / Agent / GUI / 防火墙 / 社工 / 模型服务）
+.\start.bat              # 交互菜单（自检 / IDS+封禁 / 监控 / P2P / Agent / GUI / 防火墙 / 社工 / 模型服务 / 后台常驻）
 .\start.bat 1            # 非交互：环境自检 + 全量模块自检
 .\start.bat 2            # 非交互：IDS 实时抓包 + 自动封禁
+.\start.bat b            # 后台常驻：IDS + 监控 + P2P + TTL清理 + GUI（无窗口，自动开浏览器）
+.\start.bat d            # ★ 一键部署：依赖检查 → 工具发现/接入 → 后台启全部模块 → 开控制台
+.\start.bat l            # （可选）轻量档：仅监控+GUI，常驻 ≈92MB
+.\start.bat s            # 状态：CPU% / 内存MB（含子进程）/ 进程数 / GUI 地址
+.\start.bat x            # 停止全部后台组件
+.\start.bat a            # 登录自启（i=登记 / s=查询 / r=移除）
 
 # 或手动：
 # Windows（PowerShell）。Linux/macOS 见 start.sh
@@ -84,8 +90,8 @@ Agent / 训练 / 部署 / 靶场 / 树莓派 IDS 等命令，全部在 [开发�
 | `raspi-ids/` | 树莓派旁路 IDS 装置（Suricata + Redis Stream） | — |
 | `training/` `adversarial/` `cyber_range/` | QLoRA 训练、对抗鲁棒性、红蓝自博弈靶场 | — |
 | `incident/` `notify/` `lowlevel/` `gui/` | 事件流程、Windows 通知、底层探测、只读 GUI | 34 / 19 / 15 |
-| `tools/` | 自检汇总、一键自检、端到端冒烟、资源探针、评测拆解 | — |
-| `start.bat` | Windows 一键启动（菜单 + 参数：`1`自检 `2`IDS封禁 `3`监控 `4`P2P `5`Agent `6`GUI `7`防火墙 `8`社工 `9`模型） | — |
+| `tools/` | 自检汇总、一键自检、**后台常驻 `daemon.py`**、端到端冒烟、资源探针、评测拆解 | — |
+| `start.bat` | Windows 一键启动（菜单 + 参数：`1`自检 `2`IDS封禁 `3`监控 `4`P2P `5`Agent `6`GUI `7`防火墙 `8`社工 `9`模型 `b`后台常驻 `s`状态 `x`停止 `a`自启） | — |
 
 ## 文档
 
@@ -99,7 +105,7 @@ Agent / 训练 / 部署 / 靶场 / 树莓派 IDS 等命令，全部在 [开发�
 
 ## 验证状态
 
-- 自检：`tools/selftest_summary.py` 汇总 11 个模块 **266 项全过**（ids 23 / memscan 24 / firewall 32 / p2p 14 / soceng 17 / actions 38 / incident 34 / integration 34 / lowlevel 15 / mesh 16 / notify 19）
+- 自检：`tools/selftest_summary.py` 汇总 11 个模块 **266 项全过**（ids 23 / memscan 24 / firewall 32 / p2p 14 / soceng 17 / actions 38 / incident 34 / integration 34 / lowlevel 15 / mesh 16 / notify 19）；额外：`tools/daemon.py selftest` 10/10、`tools/net_sensor.py --selftest` 32/32、`tools/proc_watch.py` 4/4
 - 端到端联动：`tools/smoke_host_defense.py` **10 / 10**
 - 虚拟机：VirtualBox 上 Win10 22H2 / Win11 真机测试（部署、自检、真实探测全过，见 `docs/VBOX_TESTING.md`）
 - 真 C2 实测：AsyncRAT（.NET 内存加载）与 orca 均被 `net_sensor` + `memscan` 检出并给出响应（`docs/C2_RESPONSE_TEST.md`）

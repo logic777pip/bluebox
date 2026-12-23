@@ -68,10 +68,17 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
 
 def cmd_sniff(args: argparse.Namespace) -> int:
+    secs = float(args.seconds)
+    duration = None if secs <= 0 else secs          # 0（或负）= 无限，供后台常驻用
+    if duration is None:
+        print("IDS 持续运行（Ctrl+C 停止）；按住后台请用 tools\\daemon.py start", flush=True)
     try:
-        res = run_capture(args.kind, seconds=float(args.seconds), out_path=args.out,
+        res = run_capture(args.kind, seconds=duration, out_path=args.out,
                           intel_file=args.intel, cfg=load_config(),
                           auto_block=bool(getattr(args, "block", False)))
+    except KeyboardInterrupt:
+        print("已停止", flush=True)
+        return 0
     except Exception as exc:  # noqa: BLE001
         print(f"抓包失败：{exc}", file=sys.stderr)
         return 1
@@ -81,10 +88,14 @@ def cmd_sniff(args: argparse.Namespace) -> int:
         print(f"源={res['source']} 包={res['packets']} flow={res['flows']} 检出={res['count']}")
         for d in res["detections"]:
             print(f"  [{d['severity']:<6}] score={d['score']:<3} {d['rule']}: {d['detail']}")
-        if res.get("blocker"):
+        if res.get("blocker") and (res.get("blocked") or []):
             print(f"自动封禁（后端 {res['blocker']}）：")
             for b in res.get("blocked") or []:
                 print(f"  [{'OK' if b['ok'] else '--'}] {b['rule']}: {b['detail']}")
+        if res.get("source") == "null":
+            # 放最后一行：daemon status 用它当“退出原因”
+            print("[!] 没有可用抓包源：raw socket 需要管理员，tshark 需另装；本次 0 包",
+                  flush=True)
     return 0
 
 
@@ -122,7 +133,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("sniff", help="实时抓包 + 检测")
     p.add_argument("--kind", default="auto", choices=["auto", "raw", "tshark", "null"])
-    p.add_argument("--seconds", type=float, default=60.0)
+    p.add_argument("--seconds", type=float, default=60.0,
+                   help="抓包秒数；0 = 无限（后台常驻用）")
     p.add_argument("--out", default=None, help="检出写入的 jsonl")
     p.add_argument("--intel", default=None)
     p.add_argument("--block", action="store_true",

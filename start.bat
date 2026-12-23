@@ -77,6 +77,19 @@ if /i "%~1"=="8" goto :act8
 if /i "%~1"=="soceng" goto :act8
 if /i "%~1"=="9" goto :act9
 if /i "%~1"=="model" goto :act9
+if /i "%~1"=="b" goto :actb
+if /i "%~1"=="bg" goto :actb
+if /i "%~1"=="s" goto :acts
+if /i "%~1"=="status" goto :acts
+if /i "%~1"=="x" goto :actx
+if /i "%~1"=="stop" goto :actx
+if /i "%~1"=="a" goto :acta
+if /i "%~1"=="autostart" goto :acta
+if /i "%~1"=="d" goto :actd
+if /i "%~1"=="deploy" goto :actd
+if /i "%~1"=="all" goto :actd
+if /i "%~1"=="l" goto :actl
+if /i "%~1"=="light" goto :actl
 if /i "%~1"=="0" goto :eof
 if /i "%~1"=="q" goto :eof
 
@@ -94,6 +107,12 @@ echo   [6] read-only GUI console
 echo   [7] firewall block status
 echo   [8] social-engineering check (attachment / URL / USB)
 echo   [9] local model service (llama.cpp via start.ps1)
+echo   [D] ONE-CLICK: deploy deps + discover tools + START ALL modules (background)
+echo   [B] background daemon: start (normal profile) ids+monitor+p2p+fw-expire+GUI
+echo   [L] background daemon: start LIGHT profile (monitor+GUI only, ~92MB)
+echo   [S] background daemon: status (cpu / ram / GUI url)
+echo   [X] background daemon: STOP all
+echo   [A] autostart at logon: install / status / remove
 echo   [0] exit
 echo ============================================================
 set "CH="
@@ -107,6 +126,12 @@ if "%CH%"=="6" goto :act6
 if "%CH%"=="7" goto :act7
 if "%CH%"=="8" goto :act8
 if "%CH%"=="9" goto :act9
+if /i "%CH%"=="b" goto :actb
+if /i "%CH%"=="l" goto :actl
+if /i "%CH%"=="s" goto :acts
+if /i "%CH%"=="x" goto :actx
+if /i "%CH%"=="a" goto :acta
+if /i "%CH%"=="d" goto :actd
 if "%CH%"=="0" goto :eof
 echo invalid input: %CH%
 goto :menu
@@ -258,3 +283,69 @@ if "%INTERACTIVE%"=="1" (
     goto :menu
 )
 exit /b %RC%
+
+rem ===================================================================== D
+:actd
+echo.
+echo === [D] one-click: deploy -^> wire discovered tools -^> start ALL modules (background) ===
+echo deps check -^> tool discovery -^> daemon start --profile full -^> open GUI
+"%PYEXE%" %PYARGS% tools\deploy.py --discover --wire --start --profile full --open
+set "RC=%ERRORLEVEL%"
+goto :done
+
+rem ===================================================================== B
+:actb
+echo.
+echo === [B] background daemon start (normal profile) ===
+echo no console windows; below-normal priority; logs in logs\run\*.out; GUI url below.
+"%PYEXE%" %PYARGS% tools\daemon.py start --profile normal --open
+set "RC=%ERRORLEVEL%"
+goto :done
+
+rem ===================================================================== L
+:actl
+echo.
+echo === [L] background daemon start (LIGHT profile: monitor + GUI, ~92MB) ===
+"%PYEXE%" %PYARGS% tools\daemon.py start --profile light --open
+set "RC=%ERRORLEVEL%"
+goto :done
+
+rem ===================================================================== S
+:acts
+echo.
+echo === [S] background daemon status ===
+"%PYEXE%" %PYARGS% tools\daemon.py status
+set "RC=%ERRORLEVEL%"
+goto :done
+
+rem ===================================================================== X
+:actx
+echo.
+echo === [X] background daemon stop ===
+"%PYEXE%" %PYARGS% tools\daemon.py stop
+set "RC=%ERRORLEVEL%"
+goto :done
+
+rem ===================================================================== A
+:acta
+echo.
+echo === [A] autostart at logon ===
+set "SUB=s"
+if "%INTERACTIVE%"=="1" set /p "SUB=install / status / remove? [i/s/r, default s]: "
+if /i "%SUB%"=="i" goto :auto_i
+if /i "%SUB%"=="install" goto :auto_i
+if /i "%SUB%"=="r" goto :auto_r
+if /i "%SUB%"=="remove" goto :auto_r
+"%PYEXE%" %PYARGS% tools\daemon.py autostart status
+set "RC=%ERRORLEVEL%"
+goto :done
+
+:auto_i
+"%PYEXE%" %PYARGS% tools\daemon.py autostart install
+set "RC=%ERRORLEVEL%"
+goto :done
+
+:auto_r
+"%PYEXE%" %PYARGS% tools\daemon.py autostart remove
+set "RC=%ERRORLEVEL%"
+goto :done

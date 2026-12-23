@@ -74,6 +74,7 @@ def main(argv: Optional[list] = None) -> int:
     ap.add_argument("--branch", default="main")
     ap.add_argument("--message", default="")
     ap.add_argument("--token-from-git", action="store_true")
+    ap.add_argument("--move-tag", default="", help="提交后把该 tag 移到新 commit（如 v1.3.0）")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
 
@@ -149,6 +150,21 @@ def main(argv: Optional[list] = None) -> int:
         return 1
     print(f"已提交：{new_commit['sha'][:8]}  {msg}")
     print(f"commit url: https://github.com/{repo}/commit/{new_commit['sha']}")
+
+    if args.move_tag:
+        tag = args.move_tag
+        st_r, _ = api("GET", f"/repos/{repo}/git/ref/tags/{tag}", token)
+        if st_r == 200:
+            st_t, res_t = api("PATCH", f"/repos/{repo}/git/refs/tags/{tag}", token,
+                              {"sha": new_commit["sha"], "force": True})
+        else:
+            st_t, res_t = api("POST", f"/repos/{repo}/git/refs", token,
+                              {"ref": f"refs/tags/{tag}", "sha": new_commit["sha"]})
+        if st_t in (200, 201):
+            print(f"tag {tag} → {new_commit['sha'][:8]}")
+        else:
+            print(f"移动 tag 失败 {st_t}: {res_t}", file=sys.stderr)
+            return 1
     return 0
 
 
