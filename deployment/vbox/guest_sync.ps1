@@ -79,9 +79,29 @@ try {
 Say ("smoke_host_defense: exit={0} passed={1} failed={2}" -f $smokeCode, $smokePass, $smokeFail)
 
 # 6) start.bat sanity (non-interactive action 7 = firewall status)
-$batOut = (& cmd.exe /c "start.bat 7" 2>&1 | Out-String)
-$batCode = $LASTEXITCODE
+#    NOTE: pass args as separate ArgumentList entries and always guard with a timeout -
+#    if %1 does not arrive the bat falls into its interactive menu and blocks on set /p.
+$batOutFile = Join-Path $env:TEMP 'bt_startbat7.txt'
+$batCode = -1
+$batText = ''
+try {
+    $sp = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'start.bat', '7' `
+        -WorkingDirectory $Work -RedirectStandardOutput $batOutFile `
+        -RedirectStandardError ($batOutFile + '.err') -PassThru -WindowStyle Hidden
+    if (-not $sp.WaitForExit(90000)) {
+        try { $sp.Kill() } catch { }
+        $batText = 'TIMEOUT: start.bat 7 did not exit in 90s (killed)'
+    }
+    else {
+        $batCode = $sp.ExitCode
+        if (Test-Path $batOutFile) { $batText = (Get-Content $batOutFile -Raw -ErrorAction SilentlyContinue) }
+    }
+}
+catch {
+    $batText = ('start.bat invocation failed: ' + $_.Exception.Message)
+}
 Say ("start.bat 7: exit={0}" -f $batCode)
+if ($batText) { Say ("start.bat 7 output tail: " + (($batText -split "`r?`n" | Where-Object { $_ } | Select-Object -Last 2) -join ' | ')) }
 
 $summary = [ordered]@{
     when = (Get-Date).ToString('s')
