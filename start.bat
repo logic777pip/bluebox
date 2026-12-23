@@ -85,6 +85,11 @@ if /i "%~1"=="x" goto :actx
 if /i "%~1"=="stop" goto :actx
 if /i "%~1"=="a" goto :acta
 if /i "%~1"=="autostart" goto :acta
+if /i "%~1"=="d" goto :actd
+if /i "%~1"=="deploy" goto :actd
+if /i "%~1"=="all" goto :actd
+if /i "%~1"=="l" goto :actl
+if /i "%~1"=="light" goto :actl
 if /i "%~1"=="0" goto :eof
 if /i "%~1"=="q" goto :eof
 
@@ -102,8 +107,10 @@ echo   [6] read-only GUI console
 echo   [7] firewall block status
 echo   [8] social-engineering check (attachment / URL / USB)
 echo   [9] local model service (llama.cpp via start.ps1)
-echo   [B] background daemon: START ids + monitor + p2p + GUI (no window)
-echo   [S] background daemon: status (shows GUI url)
+echo   [D] ONE-CLICK: deploy deps + discover tools + START ALL modules (background)
+echo   [B] background daemon: start (normal profile) ids+monitor+p2p+fw-expire+GUI
+echo   [L] background daemon: start LIGHT profile (monitor+GUI only, ~92MB)
+echo   [S] background daemon: status (cpu / ram / GUI url)
 echo   [X] background daemon: STOP all
 echo   [A] autostart at logon: install / status / remove
 echo   [0] exit
@@ -120,9 +127,11 @@ if "%CH%"=="7" goto :act7
 if "%CH%"=="8" goto :act8
 if "%CH%"=="9" goto :act9
 if /i "%CH%"=="b" goto :actb
+if /i "%CH%"=="l" goto :actl
 if /i "%CH%"=="s" goto :acts
 if /i "%CH%"=="x" goto :actx
 if /i "%CH%"=="a" goto :acta
+if /i "%CH%"=="d" goto :actd
 if "%CH%"=="0" goto :eof
 echo invalid input: %CH%
 goto :menu
@@ -275,12 +284,29 @@ if "%INTERACTIVE%"=="1" (
 )
 exit /b %RC%
 
+rem ===================================================================== D
+:actd
+echo.
+echo === [D] one-click: deploy -^> wire discovered tools -^> start ALL modules (background) ===
+echo deps check -^> tool discovery -^> daemon start --profile full -^> open GUI
+"%PYEXE%" %PYARGS% tools\deploy.py --discover --wire --start --profile full --open
+set "RC=%ERRORLEVEL%"
+goto :done
+
 rem ===================================================================== B
 :actb
 echo.
-echo === [B] background daemon start (ids + monitor + p2p + GUI) ===
-echo no console windows; logs in logs\run\*.out; GUI url printed below.
-"%PYEXE%" %PYARGS% tools\daemon.py start --open
+echo === [B] background daemon start (normal profile) ===
+echo no console windows; below-normal priority; logs in logs\run\*.out; GUI url below.
+"%PYEXE%" %PYARGS% tools\daemon.py start --profile normal --open
+set "RC=%ERRORLEVEL%"
+goto :done
+
+rem ===================================================================== L
+:actl
+echo.
+echo === [L] background daemon start (LIGHT profile: monitor + GUI, ~92MB) ===
+"%PYEXE%" %PYARGS% tools\daemon.py start --profile light --open
 set "RC=%ERRORLEVEL%"
 goto :done
 

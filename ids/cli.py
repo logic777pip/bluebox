@@ -86,15 +86,16 @@ def cmd_sniff(args: argparse.Namespace) -> int:
         _emit(json.dumps(res, ensure_ascii=False, indent=2), args.out_json)
     else:
         print(f"源={res['source']} 包={res['packets']} flow={res['flows']} 检出={res['count']}")
-        if res.get("source") == "null":
-            print("[!] 没有可用抓包源：raw socket 需要管理员，tshark 需另装；本次 0 包",
-                  file=sys.stderr)
         for d in res["detections"]:
             print(f"  [{d['severity']:<6}] score={d['score']:<3} {d['rule']}: {d['detail']}")
-        if res.get("blocker"):
+        if res.get("blocker") and (res.get("blocked") or []):
             print(f"自动封禁（后端 {res['blocker']}）：")
             for b in res.get("blocked") or []:
                 print(f"  [{'OK' if b['ok'] else '--'}] {b['rule']}: {b['detail']}")
+        if res.get("source") == "null":
+            # 放最后一行：daemon status 用它当“退出原因”
+            print("[!] 没有可用抓包源：raw socket 需要管理员，tshark 需另装；本次 0 包",
+                  flush=True)
     return 0
 
 

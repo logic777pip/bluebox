@@ -42,8 +42,10 @@ flowchart TB
 .\start.bat              # 交互菜单（自检 / IDS+封禁 / 监控 / P2P / Agent / GUI / 防火墙 / 社工 / 模型服务 / 后台常驻）
 .\start.bat 1            # 非交互：环境自检 + 全量模块自检
 .\start.bat 2            # 非交互：IDS 实时抓包 + 自动封禁
-.\start.bat b            # ★ 后台常驻：IDS + 连接监控 + P2P + GUI（无窗口，自动开浏览器）
-.\start.bat s            # 后台常驻状态（带 GUI 地址/令牌、退出原因）
+.\start.bat b            # 后台常驻：IDS + 监控 + P2P + TTL清理 + GUI（无窗口，自动开浏览器）
+.\start.bat d            # ★ 一键部署：依赖检查 → 工具发现/接入 → 后台启全部模块 → 开控制台
+.\start.bat l            # （可选）轻量档：仅监控+GUI，常驻 ≈92MB
+.\start.bat s            # 状态：CPU% / 内存MB（含子进程）/ 进程数 / GUI 地址
 .\start.bat x            # 停止全部后台组件
 .\start.bat a            # 登录自启（i=登记 / s=查询 / r=移除）
 

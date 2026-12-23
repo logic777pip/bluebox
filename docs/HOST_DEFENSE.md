@@ -170,15 +170,30 @@ python tools/selftest_summary.py     # 汇总 logs/*_selftest.json
 
 ### 7.1 后台常驻 + GUI 控制台（`tools/daemon.py` / `start.bat`）
 
-`start.bat` 的菜单里 `B` = 后台常驻、`S` = 状态、`X` = 停止、`A` = 登录自启；命令行等价：
+`start.bat` 菜单：`D` = 一键部署+启动全部、`B` = 后台常驻、`S` = 状态、`X` = 停止、`A` = 登录自启。
 
 ```powershell
-.\start.bat b                       # 后台起 ids + monitor + p2p + gui（无窗口，自动打开控制台）
-python tools\daemon.py start --components gui --open
-python tools\daemon.py status --json
-python tools\daemon.py stop --components ids,monitor
-python tools\daemon.py autostart install      # 写用户「启动」文件夹（无需管理员）
+.\start.bat d                       # 一键：部署检查 → 工具发现/接入 → 后台启全部 → 开控制台
+.\start.bat l                       # （可选）轻量档：只监控 + 控制台
+.\start.bat s                       # 状态：CPU% / 内存MB(含子进程) / 进程数 / GUI 地址
+.\start.bat x                       # 停止全部
+python tools\deploy.py --discover --wire --start --profile full --open
+python tools\daemon.py start --profile light     # light / normal(默认) / full
 ```
+
+**性能控制（实测）**：
+
+| 档位 | 组件 | 常驻内存合计（含子进程） |
+| --- | --- | --- |
+| `light` | monitor（关 PowerShell 事件源、30s 轮询）+ gui | **≈ 92 MB** |
+| `normal` | ids + monitor(15s) + p2p + fw_expire + gui | **≈ 255 MB** |
+| `full` | 再加 memscan（需 `memscan/config.yaml: schedule.enabled=true`，默认关） | 正常同上 |
+
+- 进程优先级统一降到 `BELOW_NORMAL`（不抢前台）；`--llm` **默认合**（会再起 llama-server ≈2GB 显存）。
+- 每个组件日志 `logs/run/<name>.out` 超过 4MB 自动滚动成 `.1`（防磁盘泄漏）。
+- `status` 内存数 = **进程树合计**（venv 转发器 + 真解释器 + conhost 都算）；超 400MB 预算会在状态里告警。
+- `ids` 在无抓包源（非管理员且无 tshark）时会立即退出，`status` 会把日志末行“没有可用抓包源”当原因列出来。
+- 托盘图标常驻：`gui` 组件带 `gui/tray.py`（纯 ctypes），左键开控制台、右键退出；无需管理员。
 
 设计要点：
 

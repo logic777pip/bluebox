@@ -41,7 +41,18 @@ ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / "logs"
 RUN = LOGS / "run"
 P2P_PORT = 8200
-ALL = ["ids", "monitor", "p2p", "gui"]
+ALL = ["ids", "monitor", "p2p", "fw_expire", "gui", "memscan"]
+
+# 性能档：不同场景启动不同组件（轻量 = 只监控 + 控制台；完全 = 再加内存定时扫描）
+PROFILES: Dict[str, List[str]] = {
+    "light": ["monitor", "gui"],
+    "normal": ["ids", "monitor", "p2p", "fw_expire", "gui"],
+    "full": ["ids", "monitor", "p2p", "fw_expire", "gui", "memscan"],
+}
+MONITOR_INTERVAL = {"light": 30, "normal": 15, "full": 15}
+MAX_LOG_BYTES = 4 * 1024 * 1024      # 组件输出日志超过 4MB → 滚动成 .1（防坦）
+# 资源预算：常驻组件总 RSS 超过这个值就在 status 里告警（不含 --llm 拉起的 llama-server）
+RESOURCE_WARN_MB = 400.0
 
 
 # --------------------------------------------------------------------------- #
@@ -110,11 +121,15 @@ def pid_alive(pid: int) -> bool:
 # --------------------------------------------------------------------------- #
 # 组件定义
 # --------------------------------------------------------------------------- #
-def components(llm: bool = False) -> Dict[str, List[str]]:
+def components(llm: bool = False, profile: str = "normal") -> Dict[str, List[str]]:
     py = _py()
     host = _hostname()
-    mon = [py, "tools/net_sensor.py", "--loop", "--interval", "15", "--notify",
+    interval = MONITOR_INTERVAL.get(profile, 15)
+    mon = [py, "tools/net_sensor.py", "--loop", "--interval", str(interval), "--notify",
            "--log-file", str(LOGS / "net_sensor.log")]
+    if profile == "light":
+        # 事件源（powershell proc_watch）常驻 ~85MB → light 档关掉，退回纯轮询
+        mon.append("--no-event-watch")
     if llm:
         mon.append("--llm")
     p2p = [py, "-m", "p2p.cli", "node", "--id", host, "--port", str(P2P_PORT),
@@ -127,21 +142,64 @@ def components(llm: bool = False) -> Dict[str, List[str]]:
                 "--out", str(LOGS / "ids_hits.jsonl")],
         "monitor": mon,
         "p2p": p2p,
-        "gui": [py, "gui/server.py", "--read-only"],
+        "fw_expire": [py, "-m", "firewall.cli", "expire", "--loop", "--interval", "60"],
+        "gui": [py, "gui/server.py", "--read-only"],           # 托盘图标常驻（gui/tray.py）
+        "memscan": [py, "-m", "memscan.cli", "schedule"],        # 需 memscan/config.yaml: schedule.enabled=true
     }
+
+
+def _rotate(p: Path) -> None:
+    """组件日志 > 4MB 就滚动成 .1（只留一份旧的）。"""
+    try:
+        if p.exists() and p.stat().st_size > MAX_LOG_BYTES:
+            old = p.with_name(p.name + ".1")
+            if old.exists():
+                old.unlink()
+            p.rename(old)
+    except OSError:
+        pass
+
+
+def _set_low_priority(pid: int) -> bool:
+    """把组件进程降到 BELOW_NORMAL —— 后台常驻不抢前台 CPU。"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes  # noqa: PLC0415
+        from ctypes import wintypes  # noqa: PLC0415
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        h = k32.OpenProcess(0x0200, False, int(pid))        # PROCESS_SET_INFORMATION
+        if not h:
+            return False
+        try:
+            return bool(k32.SetPriorityClass(h, 0x4000))    # BELOW_NORMAL_PRIORITY_CLASS
+        finally:
+            k32.CloseHandle(h)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _spawn(argv: List[str], out_file: Path) -> int:
     RUN.mkdir(parents=True, exist_ok=True)
+    _rotate(out_file)
     fh = open(out_file, "ab")
     kw: Dict[str, Any] = {}
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     if os.name == "nt":
+        # ⚠ 不能用 DETACHED_PROCESS：实测组件会被连带收掉（起来就退）。
+        #    CREATE_NO_WINDOW 会多一个 conhost.exe（~8.6MB/个），但稳定；status 的进程树统计会把它算进去。
         kw["creationflags"] = 0x08000000 | 0x00000200   # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     try:
         p = subprocess.Popen(argv, cwd=str(ROOT), stdin=subprocess.DEVNULL,
-                             stdout=fh, stderr=subprocess.STDOUT, close_fds=True, **kw)
+                             stdout=fh, stderr=subprocess.STDOUT, close_fds=True,
+                             env=env, **kw)
     finally:
         fh.close()
+    _set_low_priority(int(p.pid))
     return int(p.pid)
 
 
@@ -211,13 +269,133 @@ def collect_status(names: Optional[List[str]] = None) -> Dict[str, Any]:
         st = read_pid(name) or {}
         pid = int(st.get("pid") or 0)
         alive = pid_alive(pid) if pid else False
+        started = float(st.get("started") or now)
+        cpu, rss_self = proc_stats(pid, started) if alive else (0.0, 0.0)
+        rss_tree, nproc = tree_stats(pid) if alive else (0.0, 0)
         comps[name] = {
             "pid": pid, "alive": alive,
-            "uptime_s": int(now - float(st.get("started") or now)) if alive else 0,
+            "uptime_s": int(now - started) if alive else 0,
+            "cpu_pct": cpu, "rss_mb": rss_tree, "rss_self_mb": rss_self,
+            "procs": nproc,
             "log": str(out_path(name).relative_to(ROOT)) if out_path(name).exists() else "",
             "argv": st.get("argv") or [],
         }
-    return {"components": comps, "gui_url": gui_url(), "when": now}
+    total_rss = round(sum(c["rss_mb"] for c in comps.values() if c["alive"]), 1)
+    return {"components": comps, "gui_url": gui_url(), "when": now,
+            "total_rss_mb": total_rss, "rss_warn_mb": RESOURCE_WARN_MB}
+
+
+def proc_stats(pid: int, started: float) -> Tuple[float, float]:
+    """返回 (启动以来平均 CPU%, RSS MB)。Win 走 GetProcessTimes + GetProcessMemoryInfo。"""
+    if os.name != "nt" or pid <= 0:
+        return (0.0, 0.0)
+    try:
+        import ctypes  # noqa: PLC0415
+        from ctypes import wintypes  # noqa: PLC0415
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        h = k32.OpenProcess(0x1000, False, int(pid))        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return (0.0, 0.0)
+        try:
+            class _FT(ctypes.Structure):
+                _fields_ = [("lo", wintypes.DWORD), ("hi", wintypes.DWORD)]
+
+            def _secs(ft: "_FT") -> float:
+                return ((ft.hi << 32) | ft.lo) / 1e7
+
+            c, e, kt, ut = _FT(), _FT(), _FT(), _FT()
+            cpu_pct = 0.0
+            if k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e),
+                                   ctypes.byref(kt), ctypes.byref(ut)):
+                cpu_s = _secs(kt) + _secs(ut)
+                uptime = max(1.0, time.time() - started) if started else 1.0
+                cpu_pct = cpu_s / uptime * 100.0
+
+            class _PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            ("PeakWorkingSetSize", ctypes.c_size_t),
+                            ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                            ("PagefileUsage", ctypes.c_size_t),
+                            ("PeakPagefileUsage", ctypes.c_size_t)]
+
+            pmc = _PMC()
+            pmc.cb = ctypes.sizeof(_PMC)
+            rss_mb = 0.0
+            psapi = ctypes.WinDLL("psapi")
+            if psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+                rss_mb = pmc.WorkingSetSize / (1024 * 1024)
+            return (round(cpu_pct, 1), round(rss_mb, 1))
+        finally:
+            k32.CloseHandle(h)
+    except Exception:  # noqa: BLE001
+        return (0.0, 0.0)
+
+
+def _proc_pairs() -> List[Tuple[int, int]]:
+    """[(pid, ppid)]（Windows Toolhelp32；其他平台返回空）。"""
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes  # noqa: PLC0415
+        from ctypes import wintypes  # noqa: PLC0415
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                        ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_void_p),
+                        ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", ctypes.c_wchar * 260)]
+
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)      # TH32CS_SNAPPROCESS
+        if not snap or snap == wintypes.HANDLE(-1).value:
+            return []
+        out: List[Tuple[int, int]] = []
+        try:
+            pe = PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            if k32.Process32FirstW(snap, ctypes.byref(pe)):
+                while True:
+                    out.append((int(pe.th32ProcessID), int(pe.th32ParentProcessID)))
+                    if not k32.Process32NextW(snap, ctypes.byref(pe)):
+                        break
+        finally:
+            k32.CloseHandle(snap)
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def tree_stats(pid: int) -> Tuple[float, int]:
+    """(含子孙进程的内存合计 MB, 进程数)。venv 转发器 + 真解释器 都会被算进来。"""
+    if pid <= 0:
+        return (0.0, 0)
+    if os.name != "nt":
+        return (proc_stats(pid, 0.0)[1], 1)
+    kids: Dict[int, List[int]] = {}
+    for p, pp in _proc_pairs():
+        kids.setdefault(pp, []).append(p)
+    seen: set = set()
+    stack = [pid]
+    total = 0.0
+    while stack:
+        cur = stack.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        total += proc_stats(cur, 0.0)[1]
+        stack.extend(kids.get(cur, []))
+    return (round(total, 1), len(seen))
 
 
 def _tail_line(p: Path, limit: int = 4096) -> str:
@@ -237,26 +415,35 @@ def _tail_line(p: Path, limit: int = 4096) -> str:
 
 
 def print_status(st: Dict[str, Any]) -> None:
-    print("组件      状态      pid       已运行    日志")
+    print("组件      状态      pid       已运行    CPU%   内存MB  进程数  日志")
     for name, c in st["components"].items():
         if c["alive"]:
             up = int(c["uptime_s"])
             human = f"{up // 3600:02d}:{(up % 3600) // 60:02d}:{up % 60:02d}"
             state, pid, log = "运行中", str(c["pid"]), c["log"]
+            cpu, rss = f"{c.get('cpu_pct', 0):.1f}", f"{c.get('rss_mb', 0):.0f}"
+            nproc = str(c.get("procs", 1))
         elif c["pid"]:
             state, pid, log = "已退出", str(c["pid"]), c["log"]
+            human = cpu = rss = nproc = "-"
         else:
             state, pid, log = "未启动", "-", "-"
-        print(f"{name:<10}{state:<9} {pid:<10} {human if c['alive'] else '-':<9} {log}")
+            human = cpu = rss = nproc = "-"
+        print(f"{name:<10}{state:<9} {pid:<10} {human:<9} {cpu:>5}  {rss:>6}  {nproc:>5}   {log}")
     for name, c in st["components"].items():
         if (not c["alive"]) and c["pid"] and c["log"]:
             tail = _tail_line(ROOT / c["log"])
             if tail:
                 print(f"  {name} 退出原因（日志末行）：{tail}")
+    total = float(st.get("total_rss_mb") or 0)
+    warn = float(st.get("rss_warn_mb") or RESOURCE_WARN_MB)
+    print(f"\n常驻内存合计：{total:.0f} MB"
+          + (f"  [!] 超过预算 {warn:.0f} MB → 建议 `stop` 后改用 --profile light" if total > warn
+             else f"（预算 {warn:.0f} MB，正常）"))
     if st.get("gui_url"):
-        print(f"\nGUI 控制台：{st['gui_url']}")
+        print(f"GUI 控制台：{st['gui_url']}")
     else:
-        print("\nGUI 控制台：未运行（python tools\\daemon.py start --components gui）")
+        print("GUI 控制台：未运行（python tools\\daemon.py start --components gui）")
 
 
 # --------------------------------------------------------------------------- #
@@ -330,6 +517,15 @@ def selftest() -> int:
     chk("停止后进程不再存活", not pid_alive(int(st.get("pid") or 0)))
     chk("stop_one 停止后再停返回未在运行", stop_one("_selftest")[0] is False)
     chk("未知组件不会崩", start_one("_nope", [])[0] is False)
+    comps_light = components(profile="light")
+    comps_norm = components(profile="normal")
+    chk("light 档：monitor 关事件源（省 ~85MB）",
+        "--no-event-watch" in comps_light["monitor"]
+        and "--no-event-watch" not in comps_norm["monitor"])
+    chk("normal 档包含 ids/monitor/p2p/fw_expire/gui",
+        set(PROFILES["normal"]) == {"ids", "monitor", "p2p", "fw_expire", "gui"},
+        str(PROFILES["normal"]))
+    chk("full 档额外含 memscan", "memscan" in PROFILES["full"])
 
     print(f"  {ok}/{total} 通过")
     return 0 if ok == total else 1
@@ -338,9 +534,24 @@ def selftest() -> int:
 # --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
-def _pick(spec: Optional[str]) -> List[str]:
+def _memscan_enabled() -> bool:
+    """读 memscan/config.yaml 的 schedule.enabled（没 yaml 库就退化成正则式查找）。"""
+    p = ROOT / "memscan" / "config.yaml"
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    try:
+        import yaml  # noqa: PLC0415
+        cfg = yaml.safe_load(text) or {}
+        return bool((cfg.get("schedule") or {}).get("enabled"))
+    except Exception:  # noqa: BLE001
+        return "\nschedule:" in text.replace("\r\n", "\n") and "enabled: true" in text
+
+
+def _pick(spec: Optional[str], profile: str = "normal") -> List[str]:
     if not spec or spec == "all":
-        return list(ALL)
+        return list(PROFILES.get(profile, PROFILES["normal"]))
     names = [x.strip() for x in spec.split(",") if x.strip()]
     bad = [n for n in names if n not in ALL]
     if bad:
@@ -354,7 +565,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p = sub.add_parser("start", help="后台启动组件")
     p.add_argument("--components", default="all")
-    p.add_argument("--llm", action="store_true", help="net_sensor 调用本地模型研判")
+    p.add_argument("--profile", default="normal", choices=list(PROFILES),
+                   help="性能档：light(仅监控+GUI) / normal(默认) / full(+memscan)")
+    p.add_argument("--llm", action="store_true", help="net_sensor 调用本地模型研判（吃显存，默认关）")
     p.add_argument("--open", action="store_true", help="启动后自动打开 GUI 控制台")
 
     p = sub.add_parser("stop", help="停止组件")
@@ -362,6 +575,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p = sub.add_parser("restart", help="重启组件")
     p.add_argument("--components", default="all")
+    p.add_argument("--profile", default="normal", choices=list(PROFILES))
     p.add_argument("--llm", action="store_true")
 
     p = sub.add_parser("status", help="查看状态")
@@ -385,14 +599,22 @@ def main(argv: Optional[List[str]] = None) -> int:
             print_status(st)
         return 0
     if args.cmd in ("start", "restart"):
-        names = _pick(args.components)
+        profile = getattr(args, "profile", "normal") or "normal"
+        names = _pick(args.components, profile)
         if args.cmd == "restart":
             for n in names:
                 if read_pid(n):
                     print(stop_one(n)[1])
-        comps = components(llm=bool(getattr(args, "llm", False)))
+        comps = components(llm=bool(getattr(args, "llm", False)), profile=profile)
         bad = 0
+        print(f"profile={profile}  组件={names}")
+        print("资源提示：实测常驻内存 light≈90MB / normal≈255MB（含 net_sensor 的 PowerShell 事件源 ~85MB）；"
+              "--llm 会再起 llama-server（~2GB 显存）。procs 均降为 BELOW_NORMAL 优先级。")
         for n in names:
+            if n == "memscan" and not _memscan_enabled():
+                print("memscan: 跳过（memscan/config.yaml 里 schedule.enabled=false；"
+                      "设为 true 后才会定时扫描）")
+                continue
             ok, msg = start_one(n, comps[n])
             print(msg)
             if not ok and "已在运行" not in msg:

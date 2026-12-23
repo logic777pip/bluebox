@@ -93,6 +93,20 @@ def cmd_unblock(args: argparse.Namespace) -> int:
 
 def cmd_expire(args: argparse.Namespace) -> int:
     m = BlockManager(load_config())
+    if getattr(args, "loop", False):
+        import time as _t  # noqa: PLC0415
+        interval = max(5.0, float(getattr(args, "interval", 60.0) or 60.0))
+        print(f"TTL 清理常驻运行：每 {interval:.0f}s 检查一次（Ctrl+C 停止）", flush=True)
+        try:
+            while True:
+                gone = m.expire_due()
+                if gone:
+                    print(json.dumps({"expired": gone, "count": len(gone)},
+                                     ensure_ascii=False), flush=True)
+                _t.sleep(interval)
+        except KeyboardInterrupt:
+            print("已停止", flush=True)
+        return 0
     gone = m.expire_due()
     print(json.dumps({"expired": gone, "count": len(gone)}, ensure_ascii=False))
     return 0
@@ -145,6 +159,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_unblock)
 
     p = sub.add_parser("expire")
+    p.add_argument("--loop", action="store_true", help="常驻：定时清理到期的封禁（后台组件 fw_expire 用）")
+    p.add_argument("--interval", type=float, default=60.0)
     p.set_defaults(func=cmd_expire)
 
     p = sub.add_parser("selftest")
