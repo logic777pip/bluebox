@@ -223,7 +223,8 @@ function Do-Push {
     $excludes = @(
         "--exclude=$leaf/outputs", "--exclude=$leaf/logs", "--exclude=$leaf/deployment/llamacpp",
         "--exclude=$leaf/unsloth_compiled_cache", "--exclude=$leaf/.venv",
-        "--exclude=$leaf/__pycache__", "--exclude=*.pyc", "--exclude=$leaf/deployment/vbox"
+        "--exclude=$leaf/__pycache__", "--exclude=*.pyc", "--exclude=$leaf/deployment/vbox",
+        "--exclude=$leaf/dist", "--exclude=$leaf/.git"
     )
     $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
     & $tar -a -c -f $zip -C $parent @excludes $leaf
