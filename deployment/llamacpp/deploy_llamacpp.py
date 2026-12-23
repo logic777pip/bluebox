@@ -591,7 +591,20 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if not server:
         LOG.error("未找到 llama-server（先跑 setup）")
         return 3
-    gguf = Path(args.model) if args.model else (GGUF_Q4 if GGUF_Q4.exists() else GGUF_F16)
+    gguf = Path(args.model) if args.model else None
+    if gguf is None:
+        # 优先用模型注册表的 active GGUF（python -m agent.models use <name> 切换）
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+            from agent.models import active_gguf  # noqa: PLC0415
+            reg_gguf = active_gguf()
+        except Exception:  # noqa: BLE001
+            reg_gguf = None
+        if reg_gguf and Path(reg_gguf).exists():
+            gguf = Path(reg_gguf)
+            LOG.info("模型来自注册表（agent/models.yaml active）：%s", gguf)
+        else:
+            gguf = GGUF_Q4 if GGUF_Q4.exists() else GGUF_F16
     if not gguf.exists():
         LOG.error("未找到 GGUF 模型: %s（先跑 convert）", gguf)
         return 2

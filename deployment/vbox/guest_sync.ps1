@@ -113,6 +113,16 @@ $summary = [ordered]@{
     smoke_host_defense = [ordered]@{ exit = $smokeCode; passed = $smokePass; failed = $smokeFail }
     start_bat_7_exit = $batCode
 }
+
+# 7) 后台常驻 daemon 自检 + 一键部署检查（只检查，不装包）
+$daemonOut = (& $py 'tools\daemon.py' 'selftest' 2>&1 | Out-String)
+$daemonCode = $LASTEXITCODE
+Say ("daemon selftest: exit={0}  {1}" -f $daemonCode, (($daemonOut -split "`r?`n" | Where-Object { $_ -match '通过' } | Select-Object -Last 1)))
+$deployOut = (& $py 'tools\deploy.py' 2>&1 | Out-String)
+$deployCode = $LASTEXITCODE
+Say ("deploy check: exit={0}" -f $deployCode)
+$summary['daemon_selftest_exit'] = $daemonCode
+$summary['deploy_check_exit'] = $deployCode
 $summary | ConvertTo-Json -Depth 5 | Out-File -Encoding UTF8 $Out
 Say ("written " + $Out)
 
@@ -120,5 +130,7 @@ $bad = 0
 foreach ($r in $res) { if ($r.exit -ne 0) { $bad++ } }
 if ($smokeCode -ne 0) { $bad++ }
 if ($missing.Count -gt 0) { $bad++ }
+if ($daemonCode -ne 0) { $bad++ }
+if ($deployCode -ne 0) { $bad++ }
 if ($bad -eq 0) { Say 'SYNC OK' } else { Say ('SYNC FAILED items=' + $bad) }
 exit $(if ($bad -eq 0) { 0 } else { 1 })
