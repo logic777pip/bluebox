@@ -108,7 +108,7 @@ def part_b(profile: Optional[BenignProfile]) -> None:
           f"{'不再上报（修复已生效）' if not hit else '仍会上报（修复未生效）'}")
 
     # B2: VS 安装器自解压（实测 2026-10-03 01:59 BackgroundDownload.exe）
-    real = (r"C:\Users\azusa\AppData\Local\Temp\1bb1odbl.gkv\resources\app\ServiceHub"
+    real = (r"C:\Users\user\AppData\Local\Temp\1bb1odbl.gkv\resources\app\ServiceHub"
             r"\Services\Microsoft.VisualStudio.Setup.Service\BackgroundDownload.exe")
 
     class _Ev:

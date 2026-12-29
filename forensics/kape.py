@@ -54,7 +54,7 @@ CREATE_NO_WINDOW = 0x08000000
 # 1.3.0.2 已核实的两个位置：正式安装 C:\Tools\KAPE，以及工作区里的旧副本。
 KAPE_CANDIDATES = (
     r"C:\Tools\KAPE\kape.exe",
-    r"D:\tran_mod\KAPE\kape.exe",
+    r"D:\workspace\KAPE\kape.exe",
     r"C:\Program Files\KAPE\kape.exe",
     r"C:\Program Files (x86)\KAPE\kape.exe",
     r"D:\KAPE\kape.exe",

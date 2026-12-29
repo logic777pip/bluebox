@@ -173,7 +173,7 @@ sudo bash /tmp/blueteam/raspi-ids/install_pi.sh --iface eth0 --mirror tuna
 ## 4. 在电脑上运行 bridge
 
 ```powershell
-cd d:\tran_mod\blue-team-agent
+cd blue-team-agent
 $env:IDS_REDIS_PASSWORD = '<安装时打印的密码>'      # 或给 --password（不推荐，会进命令行历史）
 
 # 完整功能：关联 + AI 研判 + 通知

@@ -498,7 +498,7 @@ def _probe_result_locations(out_path: Path, cfg: SandboxieConfig) -> List[Path]:
     为什么要找好几处（实测踩过）：Sandboxie 会把盒内进程的**写入重定向**到盒子的文件区，
     且重定向后的路径不是简单拼接：
 
-        D:\tran_mod\...\x.json   →  <盒根>\drive\D\tran_mod\...\x.json
+        D:\workspace\...\x.json   →  <盒根>\drive\D\workspace\...\x.json
         C:\Users\<用户>\...       →  <盒根>\user\current\...
 
     最初只写了 `box_root/drive/<相对 C: 的路径>` 一种映射，而探针写在 D: 盘 ——
@@ -1049,12 +1049,12 @@ def selftest() -> int:
 
         # -- 盒内写入重定向的路径映射（实测踩过的 bug：只按 C: 盘映射，D: 盘探针永远找不到）--
         cfg_probe = SandboxieConfig(box_file_root=str(Path(td) / "boxroot"))
-        dp = Path(r"D:\tran_mod\x\_probe_inside.json")
+        dp = Path(r"D:\workspace\x\_probe_inside.json")
         cands = [str(c) for c in _probe_result_locations(dp, cfg_probe)]
-        chk("探针结果候选里保留原始路径", any("tran_mod" in c and "boxroot" not in c
+        chk("探针结果候选里保留原始路径", any("workspace" in c and "boxroot" not in c
                                               for c in cands), str(cands))
         chk("D: 盘探针路径映射到 <盒根>\\drive\\D\\ 下（否则盒内永远找不到结果）",
-            any(c.endswith(r"drive\D\tran_mod\x\_probe_inside.json") for c in cands),
+            any(c.endswith(r"drive\D\workspace\x\_probe_inside.json") for c in cands),
             str(cands))
         hp = Path.home() / "_probe_inside.json"
         cands_home = [str(c) for c in _probe_result_locations(hp, cfg_probe)]

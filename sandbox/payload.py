@@ -958,7 +958,7 @@ def selftest() -> int:
         s = tdp / "strings.bin"
         s.write_bytes(b"\x00" * 10 + b"THIS_IS_AN_ASCII_STRING" + b"\x00" * 4
                       + "powershell -enc SQBFAFgA".encode("utf-16-le") + b"\x00\x00"
-                      + r"C:\Users\azusa\同步空间\载荷.exe".encode("utf-16-le") + b"\x00\x00")
+                      + r"C:\Users\user\同步空间\载荷.exe".encode("utf-16-le") + b"\x00\x00")
         st = extract_strings(str(s))
         chk("ASCII 字符串被提取", any("THIS_IS_AN_ASCII" in x for x in st["strings"]))
         chk("宽字符里的 ASCII 内容被提取",

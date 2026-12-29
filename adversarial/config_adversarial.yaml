@@ -5,7 +5,7 @@ project:
   log_dir: logs
   report_file: logs/train_adversarial_report.json
 model:
-  base_model: D:\tran_mod\blue-team-agent\outputs\qwen2.5-3b-blue-team-merged-v2
+  base_model: outputs/qwen2.5-3b-blue-team-merged-v2
   max_seq_length: 2048
   dtype: bfloat16
   load_in_4bit: true

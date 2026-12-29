@@ -8,7 +8,7 @@
 #>
 param(
     [string]$VmName = 'btagent-win11',
-    [string]$VBoxManage = 'D:\vircall\VBoxManage.exe',
+    [string]$VBoxManage = 'C:\Program Files\Oracle\VirtualBox\VBoxManage.exe',
     [Parameter(Mandatory = $true)][string]$Text,
     [int]$DelayMs = 90,
     [switch]$Enter,

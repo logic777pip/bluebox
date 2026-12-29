@@ -168,7 +168,7 @@ forensics:
   auto_collect: true            # true = 检测到高危目标时自动提案取证
   execute: true                 # true = 真实调用 KAPE（需管理员；且仍需 kape.execute_enabled）
   # 已在本机核实（kape.exe 1.3.0.2 + 官方 !EZParser + EZTools 12 个解析器均在位）
-  # 正式安装位置：C:\Tools\KAPE（工作区里的 D:\tran_mod\KAPE 是旧副本，配置不再指向它）
+  # 正式安装位置：C:\Tools\KAPE（工作区里的 D:\workspace\KAPE 是旧副本，配置不再指向它）
   kape_exe: 'C:\Tools\KAPE\kape.exe'
   # 产物体积预算（MB）：实测 v1.1 target 产出 17826 MB，v1.3 收紧后 428 MB。
   max_collect_mb: 4096

@@ -685,7 +685,7 @@ def http_selftest() -> int:
         chk("通过 HTTP 加白名单成功", code == 200 and body.get("ok"), f"{code} {body}")
         code, body = _req(base, "/api/whitelist/add", token=token, method="POST",
                           body={"kind": "folder",
-                                "value": r"C:\Users\azusa\AppData\Local\Temp"})
+                                "value": r"C:\Users\user\AppData\Local\Temp"})
         chk("HTTP 加临时目录被硬拒绝（400 + 原因）",
             code == 400 and body.get("kind") == "refused" and "可疑的目录" in str(body.get("error")),
             f"{code} {body}")

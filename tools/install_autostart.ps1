@@ -43,7 +43,7 @@ function Show-Status {
     Write-Output ("STATUS installed state={0} last={1} result={2} next={3}" -f `
         $t.State, $i.LastRunTime, $i.LastTaskResult, $i.NextRunTime)
     $proc = Get-Process -Name pythonw, python -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -like '*tran_mod*' }
+        Where-Object { $_.Path -like '*workspace*' }
     Write-Output ("PROCESS sensor-running={0}" -f ([bool]$proc))
 }
 
@@ -57,7 +57,7 @@ if ($Uninstall) {
         Write-Output 'RESULT not-present'
     }
     Get-Process -Name pythonw, python -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -like '*tran_mod*' } |
+        Where-Object { $_.Path -like '*workspace*' } |
         ForEach-Object { Stop-Process -Id $_.Id -Force }
     Write-Output 'RESULT sensor-processes-stopped'
     exit 0

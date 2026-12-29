@@ -340,13 +340,13 @@ def selftest() -> int:
 
         # -- 校验：硬拒绝条件 --
         bad_cases = [
-            ("folder", r"C:\Users\azusa\AppData\Local\Temp", "临时目录"),
+            ("folder", r"C:\Users\user\AppData\Local\Temp", "临时目录"),
             ("folder", r"D:\tran_mod\downloads", "下载目录"),
             ("folder", r"C:\Users\Public\Documents", "公共目录"),
             ("folder", r"C:\ProgramData\vendor", "ProgramData"),
             ("folder", r"C:\Windows\Temp\x", "Windows 临时目录"),
-            ("file", r"C:\Users\azusa\Downloads\a.exe", "下载目录里的文件"),
-            ("process", r"C:\Users\azusa\AppData\Local\Temp\x.exe", "临时目录里的进程"),
+            ("file", r"C:\Users\user\Downloads\a.exe", "下载目录里的文件"),
+            ("process", r"C:\Users\user\AppData\Local\Temp\x.exe", "临时目录里的进程"),
             ("process", "svchost.exe", "系统关键进程裸名"),
             ("process", "powershell.exe", "powershell 裸名"),
             ("folder", r"C:\Windows", "范围过大"),
@@ -373,7 +373,7 @@ def selftest() -> int:
 
         # -- force 不能绕过硬拒绝 --
         try:
-            wl.add("folder", r"C:\Users\azusa\AppData\Local\Temp", force=True)
+            wl.add("folder", r"C:\Users\user\AppData\Local\Temp", force=True)
             chk("force 不能绕过硬拒绝", False, "竟然加进去了")
         except RefusedError as exc:
             chk("force 不能绕过硬拒绝", "硬拒绝" in str(exc), str(exc))
@@ -406,7 +406,7 @@ def selftest() -> int:
         chk("进程按绝对路径匹配",
             wl2.match_process("agent.exe", r"D:\tools\trusted\agent.exe") is not None)
         chk("路径不符时不匹配（防同名伪装）",
-            wl2.match_process("agent.exe", r"C:\Users\azusa\AppData\Local\Temp\agent.exe")
+            wl2.match_process("agent.exe", r"C:\Users\user\AppData\Local\Temp\agent.exe")
             is None)
         chk("未在白名单的进程不匹配", wl2.match_process("random.exe") is None)
 

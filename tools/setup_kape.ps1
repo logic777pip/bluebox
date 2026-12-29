@@ -15,9 +15,9 @@
 # Writes only inside the KAPE folder. Always backs up first.
 #
 # Usage:
-#   .\tools\setup_kape.ps1 -KapeDir D:\tran_mod\KAPE
-#   .\tools\setup_kape.ps1 -KapeDir D:\tran_mod\KAPE -DryRun
-#   .\tools\setup_kape.ps1 -KapeDir D:\tran_mod\KAPE -NoCommunitySet   # only fix our target
+#   .\tools\setup_kape.ps1 -KapeDir D:\workspace\KAPE
+#   .\tools\setup_kape.ps1 -KapeDir D:\workspace\KAPE -DryRun
+#   .\tools\setup_kape.ps1 -KapeDir D:\workspace\KAPE -NoCommunitySet   # only fix our target
 
 [CmdletBinding()]
 param(
@@ -40,7 +40,7 @@ $projRoot = Split-Path -Parent $here
 # ---------------------------------------------------------------- 1) locate
 $candidates = @(
   $KapeDir,
-  "D:\tran_mod\KAPE",
+  "D:\workspace\KAPE",
   "C:\Tools\KAPE",
   "C:\Program Files\KAPE",
   "C:\Program Files (x86)\KAPE",
@@ -66,7 +66,7 @@ if (-not $KapeFilesZip) {
   $KapeFilesZip = @(
     (Join-Path (Split-Path -Parent $projRoot) "KapeFiles-master.zip"),
     (Join-Path $projRoot "KapeFiles-master.zip"),
-    "D:\tran_mod\KapeFiles-master.zip"
+    "C:\Tools\KapeFiles-master.zip"
   ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $NoCommunitySet) {

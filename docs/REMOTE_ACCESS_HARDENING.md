@@ -56,7 +56,7 @@ ScreenConnect/Ammyy/DWAgent/AeroAdmin 等。
 | 产品 | 去哪看 |
 |---|---|
 | 向日葵 / AweSun | 登录 Oray 账号后台看**连接记录/登录日志**（来源、时间、时长）。这是最直接的证据 |
-| GameViewer | `D:\yuanchen\GameViewer\log\` 下 `*_controlled_*.slog`（被控）/ `*_controller_*.slog`（主动连别人）的时间分布与大小 |
+| GameViewer | `C:\Program Files\GameViewer\log\` 下 `*_controlled_*.slog`（被控）/ `*_controller_*.slog`（主动连别人）的时间分布与大小 |
 | 其他 | 对应产品的"会话历史"或日志目录 |
 
 **读日志文件名的要点**：文件名里的 `controlled` 是**角色**（本机作为被控端），

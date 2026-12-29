@@ -145,7 +145,7 @@ blue-team-agent/
 ├── docs/
 │   ├── ATTACK_MATRIX_REPORT.md       # ★ 第一轮（58 条，量具故障复盘）
 │   ├── ATTACK_MATRIX_ROUND2.md       # ★ 第二轮（240 条，H1-H4 加固消融）
-│   ├── FALSE_POSITIVE_REDUCTION.md   # ★ 误报率削减（FPR 0.150→0.033，按 vvv.txt 方法）
+│   ├── FALSE_POSITIVE_REDUCTION.md   # ★ 误报率削减（FPR 0.150→0.033，按方法综述的方法）
 │   ├── RASPI_IDS.md                  # ★ 树莓派旁路 IDS：烧录/SSH 部署/容量/排障
 │   ├── FORENSICS_KAPE.md             # ★ KAPE 取证联动 + 遏制占位
 │   ├── SANDBOX_ANALYSIS.md           # ★ 沙箱联动：载荷固化/静态取证/最小影响封锁/人工动态分析
@@ -171,15 +171,15 @@ blue-team-agent/
 
 ### 0. 环境
 
-本项目使用工作区解释器 `d:\tran_mod\.venv`（已在 `.vscode/settings.json` 中固定）。
+本项目使用工作区解释器 `.venv`（已在 `.vscode/settings.json` 中固定）。
 
 ```powershell
 # 已完成的初始化（供重建时参考）
-& d:\tran_mod\.venv\Scripts\python.exe -m pip install unsloth trl datasets bitsandbytes accelerate peft
+& .venv\Scripts\python.exe -m pip install unsloth trl datasets bitsandbytes accelerate peft
 # 关键：确保是 CUDA 版 torch，否则 5060 完全用不上
-& d:\tran_mod\.venv\Scripts\python.exe -m pip install --force-reinstall --no-deps torch `
+& .venv\Scripts\python.exe -m pip install --force-reinstall --no-deps torch `
     --index-url https://download.pytorch.org/whl/cu128
-& d:\tran_mod\.venv\Scripts\python.exe -c "import torch;print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
+& .venv\Scripts\python.exe -c "import torch;print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
 ```
 
 > ⚠ 三个已踩过的坑：

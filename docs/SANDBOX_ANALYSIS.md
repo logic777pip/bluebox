@@ -239,8 +239,8 @@ Invalid box name parameter:  <盒名>          ← 中文界面：无效沙盒�
 | 证据 | 观测 |
 |---|---|
 | 进程被沙箱化 | 盒内 `ping` 进程的模块里有 **`SbieDll.dll`** |
-| 盒子文件区建立 | `C:\Sandbox\azusa\BlueTeamDynamic\`（含 `RegHive`） |
-| 写入被重定向 | 盒内写 `C:\Users\azusa\_sbie_w1.txt` → 主机侧**不存在**，落在盒内 `...\BlueTeamDynamic\user\current\_sbie_w1.txt` |
+| 盒子文件区建立 | `C:\Sandbox\user\BlueTeamDynamic\`（含 `RegHive`） |
+| 写入被重定向 | 盒内写 `C:\Users\user\_sbie_w1.txt` → 主机侧**不存在**，落在盒内 `...\BlueTeamDynamic\user\current\_sbie_w1.txt` |
 
 这条已固化成 `ensure_box()`（建盒 + 置 `Enabled=y` + 设断网 + **读回验证**）。
 

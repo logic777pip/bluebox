@@ -106,7 +106,7 @@ C:\Tools\KAPE\                ← **正式安装位置**（kape.exe 1.3.0.2 + gk
     Modules\                 461 个 module
         bin\                 EZTools 在这里（EvtxECmd/RECmd/SQLECmd 在各自子目录）
         Compound\!EZParser.mkape
-D:\tran_mod\KAPE\             ← 工作区里的旧副本（224 MB，配置已不再指向它）
+D:\workspace\KAPE\             ← 工作区里的旧副本（224 MB，配置已不再指向它）
 C:\Tools\EZ\                  EZTools 原始下载目录（Get-ZimmermanTools.ps1）
 ```
 
@@ -114,7 +114,7 @@ C:\Tools\EZ\                  EZTools 原始下载目录（Get-ZimmermanTools.ps
 
 ```powershell
 # 在正式位置装好社区规则集 + 我们的 target + EZTools
-.\tools\setup_kape.ps1 -KapeDir C:\Tools\KAPE -EzToolsFrom D:\tran_mod\KAPE\Modules\bin
+.\tools\setup_kape.ps1 -KapeDir C:\Tools\KAPE -EzToolsFrom D:\workspace\KAPE\Modules\bin
 ```
 
 它做四件事：备份 → 用 KapeFiles 社区集整树替换 `Targets\`/`Modules\`
@@ -242,7 +242,7 @@ v1.2 的 target 写了 `FileMask: "*.exe;*.dll;..."`，看着很合理，实际*
 **第一步：一次性配置 KAPE（幂等，可重跑）**
 
 ```powershell
-.\tools\setup_kape.ps1 -KapeDir D:\tran_mod\KAPE
+.\tools\setup_kape.ps1 -KapeDir D:\workspace\KAPE
 ```
 
 **第二步：先只校验配置（不复制任何文件）**
@@ -314,7 +314,7 @@ logs/forensics_audit.jsonl   ← 每次触发的审计流水
 |---|---|---|
 | `tools/setup_kape.ps1` | 备份 → 整树替换 → 装 target → **kape.exe 自校验** | 无语法错误 / 无重名；target 与 `!EZParser` 均可见 |
 | `--tlist .` / `--mlist .` | 427 target / 461 module | 通过 |
-| **真实 `--sim` 跑穿整链** | `kape.exe --tsource C: --target BlueTeam-Triage --tvars user:azusa --module !EZParser --sim` | **退出码 0；18 个 EZTools processor 全部执行成功**（149s） |
+| **真实 `--sim` 跑穿整链** | `kape.exe --tsource C: --target BlueTeam-Triage --tvars user:user --module !EZParser --sim` | **退出码 0；18 个 EZTools processor 全部执行成功**（149s） |
 | `python -m forensics.kape --selftest` | 命令构造（tvars/sim/不带破坏性参数）、jail、演练、缺 exe、非管理员 | **22/22** |
 | `python -m forensics.containment --selftest` | 占位永不执行（AST 验证） | **14/14** |
 | `python -m forensics.collect --selftest` | 触发/冷却/增量/审计/报告/**适配器路由** | **28/28** |

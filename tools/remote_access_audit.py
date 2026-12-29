@@ -64,7 +64,7 @@ PRODUCTS: Tuple[Dict[str, Any], ...] = (
      "svc": ("gameviewerservice",),
      "path": ("yuanchen\\gameviewer",),
      "runkey": ("gameviewer",),
-     "logdirs": ("D:\\yuanchen\\GameViewer\\log",),
+     "logdirs": ("C:\\Program Files\\GameViewer\\log",),
      "controlled_re": r"controlled|streamer|connection"},
     {"name": "TeamViewer", "vendor": "TeamViewer",
      "proc": ("teamviewer",), "svc": ("teamviewer",), "path": ("teamviewer",),
@@ -379,7 +379,7 @@ def render(data: Dict[str, Any], verdicts: List[Dict[str, Any]]) -> List[str]:
         L.append("1. **先看连接记录再卸载** —— 卸载后日志就没了，而日志是判定"
                  "「谁连过」的唯一证据：")
         L.append("   - 向日葵：登录 Oray 账号后台看「连接记录/登录日志」（来源、时间、时长）")
-        L.append("   - GameViewer：看 `D:\\yuanchen\\GameViewer\\log\\` 下 "
+        L.append("   - GameViewer：看 `C:\\Program Files\\GameViewer\\log\\` 下 "
                  "`*_controlled_*.slog` 的时间分布")
         L.append("2. **不是你用的就卸载干净**，并逐项确认删除：")
         for v in hi:

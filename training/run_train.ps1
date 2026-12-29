@@ -3,7 +3,7 @@
 #
 #  Why this file exists:
 #    The workspace has TWO Python installs:
-#      * d:\tran_mod\.venv            -> has unsloth/trl/datasets/bitsandbytes
+#      * d:\workspace\.venv            -> has unsloth/trl/datasets/bitsandbytes
 #                                        (must be the CUDA build of torch!)
 #      * system Python 3.10           -> has torch cu128 but no unsloth
 #    Training MUST run with the .venv interpreter, so pin it here explicitly.
@@ -31,7 +31,7 @@ $ErrorActionPreference = 'Stop'
 
 # Project root = parent of this script's folder (script lives in training\).
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$VenvPy      = 'd:\tran_mod\.venv\Scripts\python.exe'
+$VenvPy      = '.venv\Scripts\python.exe'
 
 if (-not (Test-Path $VenvPy)) {
     throw "Interpreter not found: $VenvPy  (create the workspace venv first)"

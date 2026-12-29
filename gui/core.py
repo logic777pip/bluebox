@@ -1484,7 +1484,7 @@ def selftest() -> int:
     st = whitelist_state()
     chk("白名单状态可读", "stats" in st and "policy" in st)
     try:
-        whitelist_add("folder", r"C:\Users\azusa\AppData\Local\Temp")
+        whitelist_add("folder", r"C:\Users\user\AppData\Local\Temp")
         chk("白名单拒绝覆盖临时目录", False, "竟然加进去了")
     except GuiError as exc:
         chk("白名单拒绝覆盖临时目录", "可疑的目录" in str(exc) or "白名单不许" in str(exc),

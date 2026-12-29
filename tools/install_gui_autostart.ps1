@@ -63,8 +63,8 @@ $RuntimeJson = Join-Path $Root 'logs\gui_runtime.json'
 
 function Resolve-Pythonw {
     # The interpreter is NOT necessarily inside the project folder. In this workspace
-    # the venv lives one level up (d:\tran_mod\.venv) while the code lives in
-    # d:\tran_mod\blue-team-agent -- so guessing a single path is not enough.
+    # the venv lives one level up (d:\workspace\.venv) while the code lives in
+    # d:\workspace\blue-team-agent -- so guessing a single path is not enough.
     param([string]$Explicit)
     $cands = @()
     if ($Explicit) { $cands += $Explicit }
