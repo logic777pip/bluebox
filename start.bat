@@ -94,6 +94,8 @@ if /i "%~1"=="light" goto :actl
 if /i "%~1"=="m" goto :actm
 if /i "%~1"=="model" goto :actm
 if /i "%~1"=="models" goto :actm
+if /i "%~1"=="t" goto :actt
+if /i "%~1"=="taskhub" goto :actt
 if /i "%~1"=="0" goto :eof
 if /i "%~1"=="q" goto :eof
 
@@ -112,6 +114,7 @@ echo   [7] firewall block status
 echo   [8] social-engineering check (attachment / URL / USB)
 echo   [9] local model service (llama.cpp via start.ps1)
 echo   [M] llama.cpp model registry: list / use <name> / doctor
+echo   [T] taskhub: task-acceptance API for oakridge (localhost + whitelist, audited)
 echo   [D] ONE-CLICK: deploy deps + discover tools + START ALL modules (background)
 echo   [B] background daemon: start (normal profile) ids+monitor+p2p+fw-expire+GUI
 echo   [L] background daemon: start LIGHT profile (monitor+GUI only, ~92MB)
@@ -137,6 +140,7 @@ if /i "%CH%"=="s" goto :acts
 if /i "%CH%"=="x" goto :actx
 if /i "%CH%"=="a" goto :acta
 if /i "%CH%"=="m" goto :actm
+if /i "%CH%"=="t" goto :actt
 if /i "%CH%"=="d" goto :actd
 if "%CH%"=="0" goto :eof
 echo invalid input: %CH%
@@ -317,6 +321,16 @@ goto :done
 
 :model_doc
 "%PYEXE%" %PYARGS% -m agent.models doctor
+set "RC=%ERRORLEVEL%"
+goto :done
+
+rem ===================================================================== T
+:actt
+echo.
+echo === [T] taskhub: bluebox task-acceptance API (oakridge) ===
+echo localhost + whitelist only; non-local requests must use AES-256-GCM envelope; every request audited.
+if not exist "keys\oakridge_task.key" "%PYEXE%" %PYARGS% -m taskhub.cli init
+"%PYEXE%" %PYARGS% -m taskhub.cli serve
 set "RC=%ERRORLEVEL%"
 goto :done
 

@@ -50,7 +50,7 @@ flowchart TB
 .\start.bat a            # 登录自启（i=登记 / s=查询 / r=移除）
 
 # 或手动：
-# Windows（PowerShell）。Linux/macOS 见 start.sh
+# Windows（PowerShell）。Linux/macOS 见下方「Linux 版」
 python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
 # 一键自检（全部模块 + 联动冒烟）
@@ -58,6 +58,27 @@ python tools\run_selftests.py         # 跑全量自检并汇总（可选）
 python tools\selftest_summary.py      # 汇总 logs/*_selftest.json
 python tools\smoke_host_defense.py    # 检测→封禁→P2P→对端封禁  10/10
 ```
+
+### Linux 版（Debian / Ubuntu x86_64）
+
+`start.sh` 已升级为与 `start.bat` 对等的完整菜单（1–9 / M / D / B / L / S / X / A），
+并兼容旧版 llama.cpp 参数（`./start.sh --action status` 等）：
+
+```bash
+./start.sh                 # 交互菜单
+./start.sh 1               # 环境自检 + 全量模块自检
+./start.sh d               # 一键部署：依赖 → 工具发现 → 后台启动全模块 → GUI
+./start.sh b | l | s | x   # 后台常驻（普通 / 轻量）/ 状态 / 停止
+./start.sh a i|s|r         # 登录自启（systemd --user，失败退回 XDG autostart）
+./start.sh 9               # 本地模型服务（llama.cpp，自动选 cuda/cpu）
+```
+
+便携发布包：`blue-team-agent-linux-amd64-v1.3.0.tar.gz`（源码 + 脚本 + Linux 版 llama.cpp
+二进制，不含 GGUF）由 `python tools/make_release.py` 生成，解压后 `chmod +x start.sh && ./start.sh`。
+
+Linux 功能边界（诚实降级）：托盘图标为 Win32 专属 → 仅浏览器访问；系统通知走 `notify-send`；
+进程创建事件源在 Linux 改为 `/proc` 轮询（约 0.5s）；防火墙封禁/最小影响封锁走
+`iptables` / `nftables` / `ufw`（需 root）；KAPE、Sandboxie、netsh 等 Windows 工具明确报告不可用。
 
 主机防御层常用命令：
 
@@ -108,8 +129,9 @@ python -m agent.models doctor              # 校验：目录 / GGUF / llama-serv
 | `raspi-ids/` | 树莓派旁路 IDS 装置（Suricata + Redis Stream） | — |
 | `training/` `adversarial/` `cyber_range/` | QLoRA 训练、对抗鲁棒性、红蓝自博弈靶场 | — |
 | `incident/` `notify/` `lowlevel/` `gui/` | 事件流程、Windows 通知、底层探测、只读 GUI | 34 / 19 / 15 |
+| `taskhub/` | **oakridge 任务接受接口**：本机+白名单主机，AES-256-GCM 信封，审计落盘（`python -m taskhub.cli serve`） | 31 |
 | `tools/` | 自检汇总、一键自检、**后台常驻 `daemon.py`**、端到端冒烟、资源探针、评测拆解 | — |
-| `start.bat` | Windows 一键启动（菜单 + 参数：`1`自检 `2`IDS封禁 `3`监控 `4`P2P `5`Agent `6`GUI `7`防火墙 `8`社工 `9`模型 `b`后台常驻 `s`状态 `x`停止 `a`自启） | — |
+| `start.bat` | Windows 一键启动（菜单 + 参数：`1`自检 `2`IDS封禁 `3`监控 `4`P2P `5`Agent `6`GUI `7`防火墙 `8`社工 `9`模型 `t`任务接口 `b`后台常驻 `s`状态 `x`停止 `a`自启） | — |
 
 ## 文档
 
@@ -120,6 +142,7 @@ python -m agent.models doctor              # 校验：目录 / GGUF / llama-serv
 - [`docs/ATTACK_MATRIX_REPORT.md`](docs/ATTACK_MATRIX_REPORT.md) · [`docs/ATTACK_MATRIX_ROUND2.md`](docs/ATTACK_MATRIX_ROUND2.md) — 攻防识别评测与消融
 - [`docs/FALSE_POSITIVE_REDUCTION.md`](docs/FALSE_POSITIVE_REDUCTION.md) · [`docs/SANDBOX_ANALYSIS.md`](docs/SANDBOX_ANALYSIS.md) · [`docs/FORENSICS_KAPE.md`](docs/FORENSICS_KAPE.md)
 - [`docs/RASPI_IDS.md`](docs/RASPI_IDS.md) · [`docs/GUI.md`](docs/GUI.md) · [`docs/REMOTE_ACCESS_HARDENING.md`](docs/REMOTE_ACCESS_HARDENING.md)
+- [`docs/TASK_API.md`](docs/TASK_API.md) — **oakridge 任务接受接口（taskhub）**：端点、任务类型、本机/白名单主机、AES-256-GCM 信封与审计
 
 ## 验证状态
 
