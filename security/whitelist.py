@@ -341,7 +341,7 @@ def selftest() -> int:
         # -- 校验：硬拒绝条件 --
         bad_cases = [
             ("folder", r"C:\Users\user\AppData\Local\Temp", "临时目录"),
-            ("folder", r"D:\tran_mod\downloads", "下载目录"),
+            ("folder", r"D:\workspace\downloads", "下载目录"),
             ("folder", r"C:\Users\Public\Documents", "公共目录"),
             ("folder", r"C:\ProgramData\vendor", "ProgramData"),
             ("folder", r"C:\Windows\Temp\x", "Windows 临时目录"),
